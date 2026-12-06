@@ -1,0 +1,103 @@
+[worldserver]
+
+########################################
+# Hearth & Home
+########################################
+#
+#    HearthAndHome.Enable
+#        Description: Camps in the open world. Players use the HearthAndHome add-on (/camp or the
+#                     minimap button) to pitch, furnish and move their camp.
+#        Default:     1 - On
+#                     0 - Off (camps stay saved, nobody sees or edits them)
+
+HearthAndHome.Enable = 1
+
+#
+#    HearthAndHome.Camp.Price
+#        Description: Price of a new camp, in copper. It comes with a tent and a cooking fire.
+#        Default:     150000 (15 gold)
+
+HearthAndHome.Camp.Price = 150000
+
+#
+#    HearthAndHome.Camp.MovePrice
+#        Description: Price of moving the whole camp to another spot, in copper.
+#        Default:     10000 (1 gold)
+
+HearthAndHome.Camp.MovePrice = 10000
+
+#
+#    HearthAndHome.Camp.PropPriceRate
+#        Description: Percent of the listed price each piece of camp gear costs. 0 makes it all free.
+#        Default:     100
+
+HearthAndHome.Camp.PropPriceRate = 100
+
+#
+#    HearthAndHome.Camp.MaxProps
+#        Description: Pieces a camp may hold. Every placement uses up an object number of the map
+#                     that comes back only with a restart, so keep this sensible.
+#        Default:     60
+
+HearthAndHome.Camp.MaxProps = 60
+
+#
+#    HearthAndHome.Camp.Radius
+#        Description: Yards around the camp's centre where its owner may place things (5-60).
+#        Default:     30
+
+HearthAndHome.Camp.Radius = 30
+
+#
+#    HearthAndHome.Camp.ViewDistance
+#        Description: Yards from a camp at which players start to see it (20-250, at least Radius + 5).
+#        Default:     40
+
+HearthAndHome.Camp.ViewDistance = 40
+
+#
+#    HearthAndHome.Camp.MinDistance
+#        Description: Least distance in yards between two camps.
+#        Default:     60
+
+HearthAndHome.Camp.MinDistance = 60
+
+#
+#    HearthAndHome.Camp.ServiceNpcDistance
+#        Description: No camp within this many yards of a quest giver, trainer, vendor, flight master,
+#                     spirit healer, innkeeper, banker or auctioneer. 0 turns the check off.
+#        Default:     40
+
+HearthAndHome.Camp.ServiceNpcDistance = 40
+
+#
+#    HearthAndHome.Camp.Rest
+#        Description: Standing by a fire in a camp rests the player like an inn.
+#        Default:     1
+
+HearthAndHome.Camp.Rest = 1
+
+#
+#    HearthAndHome.Camp.RestDistance
+#        Description: Yards from a fire that count as resting.
+#        Default:     10
+
+HearthAndHome.Camp.RestDistance = 10
+
+#
+#    HearthAndHome.Camp.TravelCooldown
+#        Description: Seconds between two trips to the own camp through the add-on.
+#        Default:     1800 (30 minutes)
+
+HearthAndHome.Camp.TravelCooldown = 1800
+
+#
+#    HearthAndHome.PhaseBitFirst
+#    HearthAndHome.PhaseBitLast
+#        Description: Phase bits the camps use (1-31). Camps closer than 600 yards need different bits,
+#                     so the range limits how many camps fit into one area. Keep it clear of phase
+#                     bits your quests and custom content use; the low bits are the common ones.
+#        Default:     20, 31
+
+HearthAndHome.PhaseBitFirst = 20
+HearthAndHome.PhaseBitLast = 31

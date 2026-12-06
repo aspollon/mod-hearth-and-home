@@ -1,0 +1,6 @@
+{
+  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, copy client/AddOns/HearthAndHome into the game's Interface\\AddOns folder: see README.md.",
+  "client": {
+    "addons": ["client/AddOns/HearthAndHome"]
+  }
+}
