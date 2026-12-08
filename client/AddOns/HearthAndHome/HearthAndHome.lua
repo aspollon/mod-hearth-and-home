@@ -203,11 +203,50 @@ preview:SetPoint("TOPRIGHT", 0, -4)
 preview:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
     tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
 preview:SetBackdropColor(0, 0, 0, 0.6)
-preview.facing = 0
+preview.facing, preview.zoom, preview.lift = 0, 1, 0
+-- The stock camera sits close to the origin; the server sends each model's size so it can be fitted.
+local FIT = 1.4
+local function FramePreview(self)
+    local side = self.side or 0
+    local base = side > 0.05 and math.min(math.max(FIT / side, 0.03), 3) or 1
+    self:SetModelScale(base * self.zoom)
+    self:SetPosition(0, 0, self.lift - (self.centre or 0) * base * self.zoom)
+end
+preview.Refit = FramePreview
+preview:EnableMouse(true)
+preview:EnableMouseWheel(true)
+preview:SetScript("OnMouseWheel", function(self, delta)
+    self.zoom = math.min(math.max(self.zoom * (delta > 0 and 1.2 or 1 / 1.2), 0.1), 10)
+    FramePreview(self)
+end)
+preview:SetScript("OnMouseDown", function(self, button)
+    self.dragging, self.dragButton = true, button
+    self.dragX, self.dragY = GetCursorPosition()
+end)
+preview:SetScript("OnMouseUp", function(self) self.dragging = false end)
+preview:SetScript("OnHide", function(self) self.dragging = false end)
 preview:SetScript("OnUpdate", function(self, elapsed)
-    self.facing = (self.facing + elapsed * 0.6) % (2 * math.pi)
+    if self.dragging then
+        local x, y = GetCursorPosition()
+        local scale = self:GetEffectiveScale()
+        if self.dragButton == "RightButton" then
+            self.lift = math.min(math.max(self.lift + (y - self.dragY) / scale / 60, -3), 3)
+            FramePreview(self)
+        else
+            self.facing = (self.facing + (x - self.dragX) / scale / 40) % (2 * math.pi)
+        end
+        self.dragX, self.dragY = x, y
+    else
+        self.facing = (self.facing + elapsed * 0.6) % (2 * math.pi)
+    end
     self:SetFacing(self.facing)
 end)
+
+local previewHint = MakeText(preview, "GameFontDisableSmall")
+previewHint:SetPoint("BOTTOM", 0, 5)
+previewHint:SetWidth(160)
+previewHint:SetText("Wheel: zoom  Drag: turn  Right-drag: up/down")
+previewHint:SetAlpha(0.8)
 
 local previewName = MakeText(build, "GameFontNormal")
 previewName:SetPoint("TOP", preview, "BOTTOM", 0, -6)
@@ -261,12 +300,23 @@ local function UpdateBuild()
         previewName:SetText(sel.label)
         previewPrice:SetText(Money(sel.price))
         local m = ModelPath(sel.model)
-        if m then preview:SetModel(m) else preview:ClearModel() end
+        if m then
+            if preview.shown ~= sel.key then
+                preview:SetModel(m)
+                preview.shown, preview.side, preview.centre = sel.key, sel.side, sel.centre
+                preview.zoom, preview.lift = 1, 0
+            end
+            preview:Refit()
+        else
+            preview:ClearModel()
+            preview.shown = nil
+        end
         placeBtn:Enable()
     else
         previewName:SetText("Pick something")
         previewPrice:SetText("")
         preview:ClearModel()
+        preview.shown = nil
         placeBtn:Disable()
     end
 end
@@ -422,7 +472,8 @@ end
 handlers.CB = function() HH.pending = {} end
 handlers.CT = function(a)
     if HH.pending then
-        HH.pending[#HH.pending + 1] = { key = a[2], label = a[3], price = tonumber(a[4]), model = a[5] }
+        HH.pending[#HH.pending + 1] = { key = a[2], label = a[3], price = tonumber(a[4]), model = a[5],
+            side = tonumber(a[6]) or 0, centre = tonumber(a[7]) or 0 }
     end
 end
 handlers.CE = function()

@@ -19,6 +19,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "StringFormat.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -309,6 +310,17 @@ namespace
         return info && info->filename ? info->filename : "";
     }
 
+    // The model's box from GameObjectDisplayInfo: largest side and centre height, so the preview can frame it.
+    std::pair<float, float> BoxOf(uint32 entry)
+    {
+        GameObjectTemplate const* tpl = sObjectMgr->GetGameObjectTemplate(entry);
+        GameObjectDisplayInfoEntry const* info = tpl ? sGameObjectDisplayInfoStore.LookupEntry(tpl->displayId) : nullptr;
+        if (!info)
+            return { 0.0f, 0.0f };
+        float const side = std::max({ info->maxX - info->minX, info->maxY - info->minY, info->maxZ - info->minZ });
+        return { side, (info->minZ + info->maxZ) * 0.5f };
+    }
+
     // ---------------------------------------------------------------- spawning
 
     // Not SummonGameObject (dies with its summoner) and not SaveToDB (world DB gets reimported).
@@ -489,7 +501,11 @@ namespace
     {
         Send(p, "CB");
         for (PropDef const* d : g_props)
-            Send(p, Join("CT", d->key, d->label, PropPrice(d), Clean(ModelOf(d->entry), 150)));
+        {
+            auto const box = BoxOf(d->entry);
+            Send(p, Join("CT", d->key, d->label, PropPrice(d), Clean(ModelOf(d->entry), 150),
+                Acore::StringFormat("{:.2f}", box.first), Acore::StringFormat("{:.2f}", box.second)));
+        }
         Send(p, "CE");
     }
 
