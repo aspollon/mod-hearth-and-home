@@ -2,6 +2,6 @@
 ## Title: Hearth & Home
 ## Notes: Pitch a camp anywhere in the open world and furnish it. Needs the mod-hearth-and-home server module.
 ## Author: aspollon
-## Version: 0.1.1
+## Version: 0.2.0
 ## SavedVariables: HearthAndHomeDB
 HearthAndHome.lua

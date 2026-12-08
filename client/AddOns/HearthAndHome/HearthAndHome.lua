@@ -90,10 +90,10 @@ local function ShowPanel(name)
     if name == "arrange" then Request("NEAR") end
 end
 
-local tabNames = { { "camp", "Camp" }, { "build", "Build" }, { "arrange", "Arrange" } }
+local tabNames = { { "camp", "Camp" }, { "build", "Build" }, { "arrange", "Arrange" }, { "home", "Home" } }
 for i, def in ipairs(tabNames) do
-    local b = MakeButton(f, def[2], 110)
-    b:SetPoint("TOPLEFT", 24 + (i - 1) * 120, -44)
+    local b = MakeButton(f, def[2], 84)
+    b:SetPoint("TOPLEFT", 22 + (i - 1) * 89, -44)
     b:SetScript("OnClick", function() ShowPanel(def[1]) end)
     tabs[def[1]] = b
     local p = CreateFrame("Frame", nil, f)
@@ -197,56 +197,70 @@ end
 local build = panels.build
 local ROWS, ROW_H = 10, 20
 
-local preview = CreateFrame("Model", nil, build)
-preview:SetSize(170, 170)
-preview:SetPoint("TOPRIGHT", 0, -4)
-preview:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-    tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-preview:SetBackdropColor(0, 0, 0, 0.6)
-preview.facing, preview.zoom, preview.lift = 0, 1, 0
--- The stock camera sits close to the origin; the server sends each model's size so it can be fitted.
+-- A turning 3D model; the server sends each model's size so it can be fitted.
 local FIT = 1.4
-local function FramePreview(self)
-    local side = self.side or 0
-    local base = side > 0.05 and math.min(math.max(FIT / side, 0.03), 3) or 1
-    self:SetModelScale(base * self.zoom)
-    self:SetPosition(0, 0, self.lift - (self.centre or 0) * base * self.zoom)
-end
-preview.Refit = FramePreview
-preview:EnableMouse(true)
-preview:EnableMouseWheel(true)
-preview:SetScript("OnMouseWheel", function(self, delta)
-    self.zoom = math.min(math.max(self.zoom * (delta > 0 and 1.2 or 1 / 1.2), 0.1), 10)
-    FramePreview(self)
-end)
-preview:SetScript("OnMouseDown", function(self, button)
-    self.dragging, self.dragButton = true, button
-    self.dragX, self.dragY = GetCursorPosition()
-end)
-preview:SetScript("OnMouseUp", function(self) self.dragging = false end)
-preview:SetScript("OnHide", function(self) self.dragging = false end)
-preview:SetScript("OnUpdate", function(self, elapsed)
-    if self.dragging then
-        local x, y = GetCursorPosition()
-        local scale = self:GetEffectiveScale()
-        if self.dragButton == "RightButton" then
-            self.lift = math.min(math.max(self.lift + (y - self.dragY) / scale / 60, -3), 3)
-            FramePreview(self)
-        else
-            self.facing = (self.facing + (x - self.dragX) / scale / 40) % (2 * math.pi)
-        end
-        self.dragX, self.dragY = x, y
-    else
-        self.facing = (self.facing + elapsed * 0.6) % (2 * math.pi)
+local function MakePreview(parent, size)
+    local preview = CreateFrame("Model", nil, parent)
+    preview:SetSize(size, size)
+    preview:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    preview:SetBackdropColor(0, 0, 0, 0.6)
+    preview.facing, preview.zoom, preview.lift = 0, 1, 0
+    local function FramePreview(self)
+        local side = self.side or 0
+        local base = side > 0.05 and math.min(math.max(FIT / side, 0.03), 3) or 1
+        self:SetModelScale(base * self.zoom)
+        self:SetPosition(0, 0, self.lift - (self.centre or 0) * base * self.zoom)
     end
-    self:SetFacing(self.facing)
-end)
+    preview.Refit = FramePreview
+    preview.Show3D = function(self, key, path, side, centre)
+        if not path then self:ClearModel(); self.shown = nil; return end
+        if self.shown ~= key then
+            self:SetModel(path)
+            self.shown, self.side, self.centre = key, side, centre
+            self.zoom, self.lift = 1, 0
+        end
+        FramePreview(self)
+    end
+    preview:EnableMouse(true)
+    preview:EnableMouseWheel(true)
+    preview:SetScript("OnMouseWheel", function(self, delta)
+        self.zoom = math.min(math.max(self.zoom * (delta > 0 and 1.2 or 1 / 1.2), 0.1), 10)
+        FramePreview(self)
+    end)
+    preview:SetScript("OnMouseDown", function(self, button)
+        self.dragging, self.dragButton = true, button
+        self.dragX, self.dragY = GetCursorPosition()
+    end)
+    preview:SetScript("OnMouseUp", function(self) self.dragging = false end)
+    preview:SetScript("OnHide", function(self) self.dragging = false end)
+    preview:SetScript("OnUpdate", function(self, elapsed)
+        if self.dragging then
+            local x, y = GetCursorPosition()
+            local scale = self:GetEffectiveScale()
+            if self.dragButton == "RightButton" then
+                self.lift = math.min(math.max(self.lift + (y - self.dragY) / scale / 60, -3), 3)
+                FramePreview(self)
+            else
+                self.facing = (self.facing + (x - self.dragX) / scale / 40) % (2 * math.pi)
+            end
+            self.dragX, self.dragY = x, y
+        else
+            self.facing = (self.facing + elapsed * 0.6) % (2 * math.pi)
+        end
+        self:SetFacing(self.facing)
+    end)
 
-local previewHint = MakeText(preview, "GameFontDisableSmall")
-previewHint:SetPoint("BOTTOM", 0, 5)
-previewHint:SetWidth(160)
-previewHint:SetText("Wheel: zoom  Drag: turn  Right-drag: up/down")
-previewHint:SetAlpha(0.8)
+    local previewHint = MakeText(preview, "GameFontDisableSmall")
+    previewHint:SetPoint("BOTTOM", 0, 5)
+    previewHint:SetWidth(size - 10)
+    previewHint:SetText("Wheel: zoom  Drag: turn  Right-drag: up/down")
+    previewHint:SetAlpha(0.8)
+    return preview
+end
+
+local preview = MakePreview(build, 170)
+preview:SetPoint("TOPRIGHT", 0, -4)
 
 local previewName = MakeText(build, "GameFontNormal")
 previewName:SetPoint("TOP", preview, "BOTTOM", 0, -6)
@@ -299,18 +313,7 @@ local function UpdateBuild()
     if sel then
         previewName:SetText(sel.label)
         previewPrice:SetText(Money(sel.price))
-        local m = ModelPath(sel.model)
-        if m then
-            if preview.shown ~= sel.key then
-                preview:SetModel(m)
-                preview.shown, preview.side, preview.centre = sel.key, sel.side, sel.centre
-                preview.zoom, preview.lift = 1, 0
-            end
-            preview:Refit()
-        else
-            preview:ClearModel()
-            preview.shown = nil
-        end
+        preview:Show3D(sel.key, ModelPath(sel.model), sel.side, sel.centre)
         placeBtn:Enable()
     else
         previewName:SetText("Pick something")
@@ -441,12 +444,173 @@ end, 90)
 
 local refreshBtn = PadButton("Refresh", 210, -88, function() Request("NEAR") end, 90)
 
+-- ------------------------------------------------------------------ home panel
+
+local home = panels.home
+HH.houses, HH.materials, HH.home = {}, { plot = {}, house = {} }, { tier = 0 }
+local HROWS = 7
+
+local homeStatus = MakeText(home, "GameFontHighlight")
+homeStatus:SetPoint("TOPLEFT", 4, -4)
+homeStatus:SetWidth(352)
+
+local costText = MakeText(home, "GameFontHighlightSmall")
+costText:SetPoint("TOPLEFT", homeStatus, "BOTTOMLEFT", 0, -8)
+costText:SetWidth(352)
+
+local upgradeBtn = MakeButton(home, "Buy this plot", 170)
+upgradeBtn:SetPoint("TOPLEFT", costText, "BOTTOMLEFT", 0, -8)
+
+local hlist = CreateFrame("ScrollFrame", "HearthAndHomeHouseScroll", home, "FauxScrollFrameTemplate")
+hlist:SetPoint("TOPLEFT", upgradeBtn, "BOTTOMLEFT", 0, -12)
+hlist:SetSize(160, HROWS * ROW_H)
+local hrows = {}
+
+local housePreview = MakePreview(home, 160)
+housePreview:SetPoint("TOPRIGHT", 0, -96)
+
+local wmoNote = MakeText(housePreview, "GameFontNormalSmall")
+wmoNote:SetPoint("CENTER")
+wmoNote:SetWidth(140)
+wmoNote:SetJustifyH("CENTER")
+wmoNote:SetText("Buildings have no preview here.\nPress \"Show it here\" to see it standing in your camp for 30 seconds.")
+
+local houseBtn = MakeButton(home, "Build this house", 160)
+houseBtn:SetPoint("TOP", housePreview, "BOTTOM", 0, -6)
+
+local showBtn = MakeButton(home, "Show it here", 160)
+showBtn:SetPoint("TOP", houseBtn, "BOTTOM", 0, -4)
+showBtn:SetScript("OnClick", function()
+    if HH.selectedHouse then Request("SHOW", HH.selectedHouse) end
+end)
+
+local homeHelp = MakeText(home, "GameFontDisableSmall")
+homeHelp:SetPoint("BOTTOMLEFT", 4, 0)
+homeHelp:SetWidth(352)
+
+local function MaterialLines(kind)
+    local lines = {}
+    for _, m in ipairs(HH.materials[kind] or {}) do
+        local have = GetItemCount(m.id, true) or 0
+        local colour = have >= m.count and "|cff60ff60" or "|cffff6060"
+        lines[#lines + 1] = string.format("%s%d/%d|r %s", colour, math.min(have, m.count), m.count, m.name)
+    end
+    return table.concat(lines, ", ")
+end
+
+local function SelectedHouse()
+    for _, h in ipairs(HH.houses) do if h.key == HH.selectedHouse then return h end end
+end
+
+local function UpdateHome()
+    local s, h = HH.state, HH.home
+    for _, b in ipairs({ upgradeBtn, houseBtn, showBtn }) do b:Disable() end
+    if not h.enabled then
+        homeStatus:SetText("|cffff6060Homes are switched off on this realm.|r")
+        costText:SetText("")
+        homeHelp:SetText("")
+        return
+    end
+    if not s.hasCamp then
+        homeStatus:SetText("A home starts with a camp. Pitch one under Camp first.")
+        costText:SetText("")
+    elseif h.tier == 0 then
+        homeStatus:SetText("Turn your camp into your own |cffffffffplot|r: more room, more pieces, "
+            .. "and you rest anywhere on it like in an inn.")
+        local mats = MaterialLines("plot")
+        costText:SetText("Costs " .. Money(h.plotPrice) .. (mats ~= "" and ("\n" .. mats) or ""))
+        upgradeBtn:SetText("Buy this plot")
+        if s.here then upgradeBtn:Enable() end
+    elseif h.tier == 1 then
+        homeStatus:SetText("This land is yours. Pick a house and build it - it goes up right in front of you, door facing you.")
+        local mats = MaterialLines("house")
+        costText:SetText("A house costs " .. Money(h.housePrice) .. (mats ~= "" and ("\n" .. mats) or ""))
+    else
+        homeStatus:SetText("Your house: |cffffffff" .. (h.houseLabel or "?") .. "|r\nTravel home has a shorter cooldown.")
+        costText:SetText("Another house in the same spot costs " .. Money(h.changePrice) .. ".")
+    end
+    if h.tier == 0 then upgradeBtn:Show() else upgradeBtn:Hide() end
+
+    FauxScrollFrame_Update(hlist, #HH.houses, HROWS, ROW_H)
+    local offset = FauxScrollFrame_GetOffset(hlist)
+    for i = 1, HROWS do
+        local row, item = hrows[i], HH.houses[i + offset]
+        if item then
+            row.text:SetText(item.label)
+            row.key = item.key
+            if item.key == HH.selectedHouse then row:LockHighlight() else row:UnlockHighlight() end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local sel = SelectedHouse()
+    local wmo = sel and sel.model and sel.model:lower():find("%.wmo$")
+    if sel and not wmo then
+        housePreview:Show3D(sel.key, sel.model, sel.side, sel.centre)
+        wmoNote:Hide()
+    else
+        housePreview:Show3D(nil)
+        if sel then wmoNote:Show() else wmoNote:Hide() end
+    end
+    if sel and h.tier >= 1 and s.here then
+        showBtn:Enable()
+        if sel.key ~= h.houseKey then houseBtn:Enable() end
+    end
+    houseBtn:SetText(h.tier >= 2 and "Change to this house" or "Build this house")
+    homeHelp:SetText(s.hasCamp and not s.here and "Stand on your camp or plot to build." or "")
+end
+
+for i = 1, HROWS do
+    local row = CreateFrame("Button", nil, home)
+    row:SetSize(160, ROW_H)
+    row:SetPoint("TOPLEFT", hlist, "TOPLEFT", 0, -(i - 1) * ROW_H)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.text = MakeText(row, "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 4, 0)
+    row.text:SetWidth(156)
+    row:SetScript("OnClick", function(self)
+        HH.selectedHouse = self.key
+        UpdateHome()
+    end)
+    hrows[i] = row
+end
+hlist:SetScript("OnVerticalScroll", function(self, offset)
+    FauxScrollFrame_OnVerticalScroll(self, offset, ROW_H, UpdateHome)
+end)
+
+StaticPopupDialogs["HEARTHANDHOME_UPGRADE"] = {
+    text = "%s",
+    button1 = YES, button2 = NO,
+    OnAccept = function() Request("UPGRADE") end,
+    timeout = 0, whileDead = false, hideOnEscape = true,
+}
+StaticPopupDialogs["HEARTHANDHOME_HOUSE"] = {
+    text = "%s",
+    button1 = YES, button2 = NO,
+    OnAccept = function(self) Request("HOUSE", self.data) end,
+    timeout = 0, whileDead = false, hideOnEscape = true,
+}
+upgradeBtn:SetScript("OnClick", function()
+    StaticPopup_Show("HEARTHANDHOME_UPGRADE", "Buy your camp's ground as a plot for " .. Money(HH.home.plotPrice) .. " and the listed materials?")
+end)
+houseBtn:SetScript("OnClick", function()
+    local sel = SelectedHouse()
+    if not sel then return end
+    local text = HH.home.tier >= 2
+        and ("Replace your house with " .. sel.label .. " for " .. Money(HH.home.changePrice) .. "?")
+        or ("Build " .. sel.label .. " here for " .. Money(HH.home.housePrice) .. " and the listed materials?")
+    local dlg = StaticPopup_Show("HEARTHANDHOME_HOUSE", text)
+    if dlg then dlg.data = sel.key end
+end)
+
 -- ------------------------------------------------------------------ messages
 
 local function RefreshAll()
     UpdateCamp()
     UpdateBuild()
     UpdateArrange()
+    UpdateHome()
 end
 
 local handlers = {}
@@ -459,8 +623,36 @@ handlers.ST = function(a)
         s.props, s.here, s.cooldown, s.zone = tonumber(a[6]), a[7] == "1", tonumber(a[8]), a[9]
     else
         s.props, s.here, s.cooldown, s.zone = 0, false, 0, nil
+        HH.home.tier, HH.home.houseKey, HH.home.houseLabel = 0, nil, nil
     end
     UpdateCamp()
+    UpdateHome()
+end
+handlers.HS = function(a)
+    local h = HH.home
+    h.enabled, h.tier = a[2] == "1", tonumber(a[3]) or 0
+    h.plotPrice, h.housePrice, h.changePrice = tonumber(a[4]), tonumber(a[5]), tonumber(a[6])
+    h.houseKey, h.houseLabel = a[7] ~= "" and a[7] or nil, a[8]
+    UpdateHome()
+end
+handlers.HB = function() HH.pendingHouses, HH.pendingMats = {}, { plot = {}, house = {} } end
+handlers.HT = function(a)
+    if HH.pendingHouses then
+        HH.pendingHouses[#HH.pendingHouses + 1] = { key = a[2], label = a[3], model = a[4],
+            side = tonumber(a[5]) or 0, centre = tonumber(a[6]) or 0 }
+    end
+end
+handlers.HM = function(a)
+    if HH.pendingMats and HH.pendingMats[a[2]] then
+        local list = HH.pendingMats[a[2]]
+        list[#list + 1] = { id = tonumber(a[3]), count = tonumber(a[4]) or 1, name = a[5] or "?" }
+    end
+end
+handlers.HE = function()
+    HH.houses, HH.materials = HH.pendingHouses or {}, HH.pendingMats or { plot = {}, house = {} }
+    HH.pendingHouses, HH.pendingMats = nil, nil
+    if not HH.selectedHouse and HH.houses[1] then HH.selectedHouse = HH.houses[1].key end
+    UpdateHome()
 end
 handlers.CK = function(a)
     if a[2] == "1" then
@@ -509,9 +701,14 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("BAG_UPDATE")
 ev:SetScript("OnEvent", function(_, event, prefix, msg, channel, sender)
     if event == "PLAYER_ENTERING_WORLD" then
         HH.helloAt = GetTime() + 3
+        return
+    end
+    if event == "BAG_UPDATE" then
+        if f:IsShown() and HH.current == "home" then UpdateHome() end
         return
     end
     if prefix ~= PFX or sender ~= UnitName("player") or not msg or msg:sub(1, 2) == "Q~" then return end
@@ -534,7 +731,7 @@ ev:SetScript("OnUpdate", function()
             UpdateCamp()
         end
     end
-    if f:IsShown() and HH.current == "camp" then
+    if f:IsShown() and (HH.current == "camp" or HH.current == "home") then
         HH.stateAt = HH.stateAt or 0
         if GetTime() >= HH.stateAt then
             HH.stateAt = GetTime() + 5

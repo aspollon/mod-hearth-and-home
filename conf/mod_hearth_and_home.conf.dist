@@ -101,3 +101,78 @@ HearthAndHome.Camp.TravelCooldown = 1800
 
 HearthAndHome.PhaseBitFirst = 20
 HearthAndHome.PhaseBitLast = 31
+
+###################################################################################################
+#    PLOT AND HOUSE
+#
+#    HearthAndHome.Home.Enable
+#        Description: Lets players turn their camp into a plot and build a house on it.
+#        Default:     1
+
+HearthAndHome.Home.Enable = 1
+
+#
+#    HearthAndHome.Plot.Price
+#        Description: Copper for turning a camp into a plot.
+#        Default:     1000000 (100 gold)
+
+HearthAndHome.Plot.Price = 1000000
+
+#
+#    HearthAndHome.Plot.Materials
+#    HearthAndHome.House.Materials
+#        Description: Items taken as well, "item:count" separated by commas; empty for none.
+#        Default:     "2589:20,2835:20,2840:10" (Linen Cloth, Rough Stone, Copper Bar)
+#                     "2592:40,2836:30,2841:20" (Wool Cloth, Coarse Stone, Bronze Bar)
+
+HearthAndHome.Plot.Materials = "2589:20,2835:20,2840:10"
+HearthAndHome.House.Materials = "2592:40,2836:30,2841:20"
+
+#
+#    HearthAndHome.Plot.Radius
+#        Description: Yards around the middle of a plot that belong to it (20-80).
+#        Default:     45
+
+HearthAndHome.Plot.Radius = 45
+
+#
+#    HearthAndHome.Plot.ViewDistance
+#        Description: Yards from which other players see a plot and its house (up to 250).
+#        Default:     120
+
+HearthAndHome.Plot.ViewDistance = 120
+
+#
+#    HearthAndHome.Plot.MinDistance
+#        Description: Yards a plot keeps from other camps and plots.
+#        Default:     100
+
+HearthAndHome.Plot.MinDistance = 100
+
+#
+#    HearthAndHome.Plot.MaxProps
+#        Description: Pieces a plot holds, the house included.
+#        Default:     120
+
+HearthAndHome.Plot.MaxProps = 120
+
+#
+#    HearthAndHome.House.Price
+#        Description: Copper for the first house on a plot.
+#        Default:     2500000 (250 gold)
+
+HearthAndHome.House.Price = 2500000
+
+#
+#    HearthAndHome.House.ChangePrice
+#        Description: Copper for another house in the same spot.
+#        Default:     500000 (50 gold)
+
+HearthAndHome.House.ChangePrice = 500000
+
+#
+#    HearthAndHome.House.TravelCooldown
+#        Description: Seconds between two trips home once a house stands.
+#        Default:     600 (10 minutes)
+
+HearthAndHome.House.TravelCooldown = 600
