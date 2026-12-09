@@ -8,9 +8,9 @@
 class Item;
 class Player;
 
-// CoA64 takes Esteria's retail look and body shape messages at these numbers (CoA/Source/Modules/Esteria/EsteriaNet.cpp).
-constexpr uint16 SMSG_ESTERIA_BODY_SHAPE = 0x575;
-constexpr uint16 SMSG_ESTERIA_RETAIL_LOOK = 0x576;
+// CoA64 reads Esteria's look/body messages here; own names, since mod-custom-races may add the same opcodes to the core.
+constexpr uint16 HH_SMSG_BODY_SHAPE = 0x575;
+constexpr uint16 HH_SMSG_RETAIL_LOOK = 0x576;
 
 namespace HousingShim
 {

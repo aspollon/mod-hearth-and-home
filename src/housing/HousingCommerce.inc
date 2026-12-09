@@ -926,7 +926,7 @@
         std::array<uint8, CharacterRetailLook::PayloadSize> look;
         if (FromHex(lookHex, look))
         {
-            WorldPacket data(SMSG_ESTERIA_RETAIL_LOOK, 8 + look.size());
+            WorldPacket data(HH_SMSG_RETAIL_LOOK, 8 + look.size());
             data << guid.GetRawValue();
             data.append(look.data(), look.size());
             to->SendDirectMessage(&data);
@@ -934,7 +934,7 @@
         std::array<uint8, CharacterBodyShape::PayloadSize> body;
         if (FromHex(bodyHex, body))
         {
-            WorldPacket data(SMSG_ESTERIA_BODY_SHAPE, 8 + body.size());
+            WorldPacket data(HH_SMSG_BODY_SHAPE, 8 + body.size());
             data << guid.GetRawValue();
             data.append(body.data(), body.size());
             to->SendDirectMessage(&data);
