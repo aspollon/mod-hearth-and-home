@@ -35,6 +35,9 @@
 #include <unordered_map>
 #include <vector>
 
+std::string HHHousingEnter(Player* player, uint32 owner, bool builder);   // housing/housing.cpp
+void HHHousingSetBuilderCheck(bool (*check)(uint32 owner, uint32 account));
+
 namespace
 {
     constexpr char PREFIX[] = "HNH";
@@ -1467,6 +1470,30 @@ namespace
         SendNearby(p);
     }
 
+    // Whether the owner shares one of their plots with this account (the house's builders are the plots' builders).
+    bool SharesWith(uint32 owner, uint32 account)
+    {
+        // world thread only, like every other reader of g_camps
+        for (auto const& [key, c] : g_camps)
+            if (c.plot && c.account == owner && IsBuilder(c, account))
+                return true;
+        return false;
+    }
+
+    // The retail house of the plot under the player's feet: its owner's, entered by the owner and the plot's builders.
+    void OpHouse(Player* p)
+    {
+        Camp* c = PlotHere(p);
+        if (!c)
+            return;
+        if (Throttled(p))
+            return;
+        uint32 const account = p->GetSession()->GetAccountId();
+        std::string const error = HHHousingEnter(p, c->account, c->account != account && IsBuilder(*c, account));
+        if (!error.empty())
+            Err(p, error);
+    }
+
     void Dispatch(Player* p, std::string const& payload)
     {
         std::vector<std::string> a = Split(payload);
@@ -1499,6 +1526,7 @@ namespace
         if (op == "EXPAND")  return OpExpand(p);
         if (op == "SHOW" && a.size() > 1) return OpShow(p, a[1]);
         if (op == "SHARE" && a.size() > 2) return OpShare(p, ToUInt(a[1]), a[2]);
+        if (op == "HOUSE") return OpHouse(p);
         if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
         Err(p, "Unknown request.");
     }
@@ -1916,6 +1944,7 @@ public:
         g_conf.plotItems = ParseItems(g_plotItemsText, "HearthAndHome.Plot.Materials");
         g_conf.houseItems = ParseItems(g_houseItemsText, "HearthAndHome.House.Materials");
         LoadCamps();
+        HHHousingSetBuilderCheck(SharesWith);
     }
 
     // between map updates: safe to spawn, pay, teleport and change phases

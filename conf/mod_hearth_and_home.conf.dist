@@ -224,3 +224,36 @@ HearthAndHome.Building.PricePerYard = 20000
 #        Default:     2000 (20 silver)
 
 HearthAndHome.Decor.PricePerYard = 2000
+
+###################################################################################################
+# RETAIL HOUSE (interior)
+#
+#    The house of a plot: its own instance with rooms built from retail room pieces and decorated
+#    with the house editor (the EsteriaHousing add-on; CoA64 with housingEnabled 1). After Esteria's
+#    mod-esteria-housing. Retail models load from Blizzard's CDN on the players' computers.
+#
+#    HearthAndHome.Interior.Enable
+#        Description: Houses on (1) or off (0).
+#        Default:     1
+#
+#    HearthAndHome.Interior.StarterQuantity
+#        Description: How many of each catalogue piece a new house's owner gets for free.
+#        Default:     5
+#
+#    HearthAndHome.Interior.MaxRooms
+#        Description: Rooms one house may have (1-32).
+#        Default:     16
+#
+#    HearthAndHome.Interior.RoomPrice
+#        Description: Copper a new room costs.
+#        Default:     250000 (25 gold)
+#
+#    HearthAndHome.Interior.EditsPerSecond
+#        Description: Editor changes a player may send per second.
+#        Default:     8
+
+HearthAndHome.Interior.Enable = 1
+HearthAndHome.Interior.StarterQuantity = 5
+HearthAndHome.Interior.MaxRooms = 16
+HearthAndHome.Interior.RoomPrice = 250000
+HearthAndHome.Interior.EditsPerSecond = 8

@@ -1,0 +1,151 @@
+diff --git a/src/server/game/Handlers/HousingHandler.cpp b/src/server/game/Handlers/HousingHandler.cpp
+new file mode 100644
+index 0000000..b47576e
+--- /dev/null
++++ b/src/server/game/Handlers/HousingHandler.cpp
+@@ -0,0 +1,26 @@
++/*
++ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#include "HousingHooks.h"
++#include "WorldPacket.h"
++#include "WorldSession.h"
++
++namespace HousingHooks
++{
++    std::atomic<PacketHandler> Packet{ nullptr };
++    std::atomic<InstancePicker> Instance{ nullptr };
++}
++
++void WorldSession::HandleHousingOpcode(WorldPacket& recvData)
++{
++    if (auto handler = HousingHooks::Packet.load())
++        handler(this, recvData);
++    else
++        recvData.rfinish();
++}
+diff --git a/src/server/game/Handlers/HousingHooks.h b/src/server/game/Handlers/HousingHooks.h
+new file mode 100644
+index 0000000..2817987
+--- /dev/null
++++ b/src/server/game/Handlers/HousingHooks.h
+@@ -0,0 +1,32 @@
++/*
++ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef HOUSING_HOOKS_H
++#define HOUSING_HOOKS_H
++
++#include "Define.h"
++#include <atomic>
++
++class Player;
++class WorldPacket;
++class WorldSession;
++
++// The core surface of mod-hearth-and-home's housing (after Esteria's EsteriaHousingHooks). While a hook is null the
++// core behaves as stock: housing packets are dropped and instances are chosen the usual way.
++namespace HousingHooks
++{
++    using PacketHandler = void (*)(WorldSession* session, WorldPacket& packet);
++    // MapInstanced::CreateInstanceForPlayer: the house instance this player enters on mapId, or 0 for the stock choice.
++    using InstancePicker = uint32 (*)(Player* player, uint32 mapId);
++
++    AC_GAME_API extern std::atomic<PacketHandler> Packet;
++    AC_GAME_API extern std::atomic<InstancePicker> Instance;
++}
++
++#endif
+diff --git a/src/server/game/Maps/MapInstanced.cpp b/src/server/game/Maps/MapInstanced.cpp
+index 5967989..932bd97 100644
+--- a/src/server/game/Maps/MapInstanced.cpp
++++ b/src/server/game/Maps/MapInstanced.cpp
+@@ -18,6 +18,7 @@
+ #include "MapInstanced.h"
+ #include "Battleground.h"
+ #include "Group.h"
++#include "HousingHooks.h"
+ #include "InstanceSaveMgr.h"
+ #include "MapMgr.h"
+ #include "ObjectMgr.h"
+@@ -163,6 +164,14 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
+             }
+         }
+     }
++    else if (HousingHooks::InstancePicker pick = HousingHooks::Instance.load();
++             uint32 houseInstanceId = pick ? pick(player, mapId) : 0)
++    {
++        // mod-hearth-and-home: owners and visitors share the owner's house instance regardless of binds or groups.
++        map = FindInstanceMap(houseInstanceId);
++        if (!map)
++            map = CreateInstance(houseInstanceId, nullptr, DUNGEON_DIFFICULTY_NORMAL, player);
++    }
+     else
+     {
+         Difficulty realdiff = player->GetDifficulty(IsRaid());
+diff --git a/src/server/game/Server/Protocol/Opcodes.cpp b/src/server/game/Server/Protocol/Opcodes.cpp
+index 2fbff78..a1cd47a 100644
+--- a/src/server/game/Server/Protocol/Opcodes.cpp
++++ b/src/server/game/Server/Protocol/Opcodes.cpp
+@@ -1466,6 +1466,11 @@ void OpcodeTable::Initialize()
+     /*0x6FD*/ DEFINE_HANDLER(CMSG_QUERY_INSTANCE_BINDS,                                             STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleQueryInstanceBindsOpcode           );
+     /*0x6FE*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_QUERY_INSTANCE_BINDS_RESULT,                        STATUS_NEVER);
+     /*0x58C*/ DEFINE_HANDLER(CMSG_RESET_INSTANCE,                                                   STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleResetInstanceOpcode                );
++    /*0x533*/ DEFINE_HANDLER(CMSG_HH_HOUSING_HELLO,                                                 STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleHousingOpcode                      );
++    /*0x534*/ DEFINE_HANDLER(CMSG_HH_HOUSING_CATALOG,                                               STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleHousingOpcode                      );
++    /*0x535*/ DEFINE_HANDLER(CMSG_HH_HOUSING_EDIT,                                                  STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleHousingOpcode                      );
++    /*0x536*/ DEFINE_HANDLER(CMSG_HH_HOUSING_ENTER,                                                 STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleHousingOpcode                      );
++    /*0x537*/ DEFINE_HANDLER(CMSG_HH_HOUSING_ACTION,                                                STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleHousingOpcode                      );
+ 
+     // Default every other extension slot to a safe NULL handler so an
+     // unregistered custom opcode can never null-dereference opcodeTable[].
+diff --git a/src/server/game/Server/Protocol/Opcodes.h b/src/server/game/Server/Protocol/Opcodes.h
+index e8c536b..93594ae 100644
+--- a/src/server/game/Server/Protocol/Opcodes.h
++++ b/src/server/game/Server/Protocol/Opcodes.h
+@@ -1434,6 +1434,21 @@ enum Opcodes : uint16
+     // Outbound-only (above NUM_MSG_TYPES); the client hash-dispatches it.
+     SMSG_COA_SPELL_ACTIVATION_SHOW                  = 0x9B1,
+     SMSG_COA_SPELL_ACTIVATION_HIDE                  = 0x9B2,
++    // Hearth & Home housing (mod-hearth-and-home, CoA64 HousingWire.h). The SMSGs are outbound-only, above
++    // NUM_MSG_TYPES; the client's CoA table takes them.
++    CMSG_HH_HOUSING_HELLO                           = 0x533,
++    CMSG_HH_HOUSING_CATALOG                         = 0x534,
++    CMSG_HH_HOUSING_EDIT                            = 0x535,
++    CMSG_HH_HOUSING_ENTER                           = 0x536,
++    CMSG_HH_HOUSING_ACTION                          = 0x537,
++    SMSG_HH_HOUSING_HELLO                           = 0x781,
++    SMSG_HH_HOUSING_CATALOG                         = 0x782,
++    SMSG_HH_HOUSING_EDIT_ACK                        = 0x783,
++    SMSG_HH_HOUSING_STATE                           = 0x784,
++    SMSG_HH_HOUSING_PLOT                            = 0x785,
++    SMSG_HH_HOUSING_LAYOUT                          = 0x786,
++    SMSG_HH_HOUSING_NEIGHBORHOOD                    = 0x787,
++    SMSG_HH_HOUSING_COMMERCE                        = 0x788,
+     NUM_MSG_TYPES                                   = 0x700
+ };
+ 
+diff --git a/src/server/game/Server/WorldSession.h b/src/server/game/Server/WorldSession.h
+index de68730..fa0f650 100644
+--- a/src/server/game/Server/WorldSession.h
++++ b/src/server/game/Server/WorldSession.h
+@@ -1126,6 +1126,7 @@ public:                                                 // opcodes handlers
+     void HandleResetDungeonsOpcode(WorldPacket& recvData);
+     void ResetAllDungeons();
+     void HandlePortGraveyardOpcode(WorldPacket& recvData);
++    void HandleHousingOpcode(WorldPacket& recvData); // forwards to mod-hearth-and-home (HousingHooks.h)
+     void HandleQueryInstanceBindsOpcode(WorldPacket& recvData);
+     void HandleResetInstanceOpcode(WorldPacket& recvData);
+     void HandleHearthAndResurrect(WorldPacket& recvData);

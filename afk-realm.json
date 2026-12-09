@@ -1,6 +1,19 @@
 {
-  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, copy client/AddOns/HearthAndHome into the game's Interface\\AddOns folder: see README.md.",
+  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, apply patches/core-housing.patch to a Conquest of Azeroth core and copy client/AddOns/HearthAndHome and client/AddOns/EsteriaHousing into the game's Interface\\AddOns folder: see README.md.",
   "client": {
-    "addons": ["client/AddOns/HearthAndHome"]
-  }
+    "addons": [
+      "client/AddOns/HearthAndHome",
+      "client/AddOns/EsteriaHousing"
+    ]
+  },
+  "patches": [
+    {
+      "name": "Housing messages and house instances (Hearth & Home retail houses)",
+      "target": "core",
+      "file": "patches/core-housing.patch",
+      "notNeededWhen": "src/server/game/Handlers/HousingHooks.h|InstancePicker",
+      "required": true,
+      "why": "The retail house editor talks to the server with five new client messages, and each house is its own instance that its owner and visitors share. Both need a small hook in the core, after Esteria's housing; while the module leaves them unset, the core behaves as before."
+    }
+  ]
 }

@@ -616,6 +616,10 @@ plotText:SetWidth(352)
 
 local expandBtn = MakeButton(home, "Expand this plot", 170)
 expandBtn:SetPoint("TOPLEFT", plotText, "BOTTOMLEFT", 0, -8)
+-- the retail house: its interior is an instance of its own, built and decorated with the Esteria house editor
+local houseBtn = MakeButton(home, "Enter the house", 140)
+houseBtn:SetPoint("LEFT", expandBtn, "RIGHT", 6, 0)
+houseBtn:SetScript("OnClick", function() Request("HOUSE") end)
 
 local homeHelp = MakeText(home, "GameFontDisableSmall")
 homeHelp:SetPoint("BOTTOMLEFT", 4, 0)
@@ -637,6 +641,7 @@ local function UpdateHome()
     local h = HH.home
     upgradeBtn:Disable()
     expandBtn:Disable()
+    houseBtn:Disable()
     if not h.enabled then
         homeStatus:SetText("|cffff6060Homes are switched off on this realm.|r")
         costText:SetText("")
@@ -670,6 +675,7 @@ local function UpdateHome()
     if (h.herePlot or 0) == 0 and (h.plots or 0) < (h.maxPlots or 0) then upgradeBtn:Enable() end
 
     if (h.herePlot or 0) > 0 then
+        houseBtn:Enable()
         local text = string.format("This plot: %d yards from its middle, %d / %d pieces.", h.radius or 0, h.props or 0, h.maxProps or 0)
         if (h.expandPrice or 0) > 0 then
             text = text .. string.format("\nExpand to %d yards for %s (if the land around is free).", h.nextRadius or 0, Money(h.expandPrice))
