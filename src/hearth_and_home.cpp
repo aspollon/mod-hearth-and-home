@@ -5,6 +5,7 @@
  */
 
 #include "CellImpl.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -68,6 +69,7 @@ namespace
         uint32 houseChangePrice = 500000;
         uint32 houseTravelCooldown = 600;
         uint32 maxPlots = 3;
+        uint32 maxBuilders = 10;
         float plotMaxRadius = 150.0f;
         float plotStep = 15.0f;
         float plotGap = 20.0f;
@@ -188,6 +190,13 @@ namespace
     std::unordered_map<uint32, uint32> g_travelReady;   // account -> unix time
     std::unordered_map<uint32, uint32> g_pitchReady;    // account -> unix time
     uint32 g_nextPlotId = 1;
+    struct Builder
+    {
+        uint32 account = 0;
+        std::string name;    // the character the owner named
+        std::string owner;   // the owner's character who shared it
+    };
+    std::unordered_map<uint32, std::vector<Builder>> g_builders;   // plot id -> who may build there too
     std::unordered_map<uint32, uint32> g_propReady;     // account -> ms clock
     uint32 g_nextPropId = 1;
     std::string g_plotItemsText, g_houseItemsText;   // parsed once the item templates are loaded
@@ -706,6 +715,32 @@ namespace
         return list;
     }
 
+    bool IsBuilder(Camp const& c, uint32 account)
+    {
+        if (!c.plot)
+            return false;
+        auto it = g_builders.find(c.plotId);
+        if (it == g_builders.end())
+            return false;
+        for (Builder const& b : it->second)
+            if (b.account == account)
+                return true;
+        return false;
+    }
+
+    bool CanBuild(Camp const& c, uint32 account) { return c.account == account || IsBuilder(c, account); }
+
+    // Plots of others this account may build on.
+    std::vector<Camp*> SharedPlots(uint32 account)
+    {
+        std::vector<Camp*> list;
+        for (auto& [key, c] : g_camps)
+            if (c.plot && c.account != account && IsBuilder(c, account))
+                list.push_back(&c);
+        std::sort(list.begin(), list.end(), [](Camp const* a, Camp const* b) { return a->plotId < b->plotId; });
+        return list;
+    }
+
     std::string ZoneOf(Camp const& c)
     {
         if (Map* m = CampMap(c))
@@ -809,7 +844,7 @@ namespace
         return "";
     }
 
-    // The player's own standing site under their feet, if any (no message).
+    // The standing site under the player's feet that they may build on, if any (no message).
     Camp* SiteAt(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
@@ -817,7 +852,7 @@ namespace
         float bestDist = 1e9f;
         for (auto& [key, c] : g_camps)
         {
-            if (c.account != account || !Standing(c) || c.map != p->GetMapId())
+            if (!CanBuild(c, account) || !Standing(c) || c.map != p->GetMapId())
                 continue;
             float const d = Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY());
             if (d <= RadiusOf(c) && d < bestDist)
@@ -877,7 +912,23 @@ namespace
             for (Prop const& prop : c->props)
                 if (prop.id == c->house)
                     ch = FindHouseByEntry(prop.entry);
-            Send(p, Join("HL", c->plotId, Clean(ZoneOf(*c), 60), Clean(ch ? ch->label : "", 80)));
+            Send(p, Join("HL", c->plotId, Clean(ZoneOf(*c), 60), Clean(ch ? ch->label : "", 80), ""));
+            if (auto it = g_builders.find(c->plotId); it != g_builders.end())
+                for (Builder const& b : it->second)
+                    Send(p, Join("HP", c->plotId, b.account, Clean(b.name, 30)));
+        }
+        // HL with an owner: someone else's plot this account helps build
+        for (Camp* c : SharedPlots(account))
+        {
+            House const* ch = nullptr;
+            for (Prop const& prop : c->props)
+                if (prop.id == c->house)
+                    ch = FindHouseByEntry(prop.entry);
+            std::string owner = "someone";
+            for (Builder const& b : g_builders[c->plotId])
+                if (b.account == account)
+                    owner = b.owner;
+            Send(p, Join("HL", c->plotId, Clean(ZoneOf(*c), 60), Clean(ch ? ch->label : "", 80), Clean(owner, 30)));
         }
         Send(p, "HLE");
     }
@@ -978,7 +1029,7 @@ namespace
     {
         if (Camp* site = SiteAt(p))
             return site;
-        Err(p, "Stand inside your camp or on one of your plots to build.");
+        Err(p, "Stand inside your camp or on a plot you may build on.");
         return nullptr;
     }
 
@@ -987,7 +1038,7 @@ namespace
         Camp* site = SiteAt(p);
         if (site && site->plot)
             return site;
-        Err(p, "Stand on one of your plots.");
+        Err(p, "Stand on one of your plots or one shared with you.");
         return nullptr;
     }
 
@@ -1109,6 +1160,8 @@ namespace
             Despawn(map, prop);
         g_camps.erase(it);
         CharacterDatabase.Execute("DELETE FROM hh_plot_prop WHERE plot = {}", plotId);
+        CharacterDatabase.Execute("DELETE FROM hh_plot_helper WHERE plot = {}", plotId);
+        g_builders.erase(plotId);
         CharacterDatabase.Execute("DELETE FROM hh_plot WHERE id = {}", plotId);
         ResetPhases();
         Ok(p, "You give up the plot. The land is free again.");
@@ -1340,8 +1393,8 @@ namespace
         else
         {
             auto it = g_camps.find(PLOT_KEY + ToUInt(target));
-            if (it == g_camps.end() || it->second.account != account)
-                return Err(p, "That plot is not yours.");
+            if (it == g_camps.end() || !CanBuild(it->second, account))
+                return Err(p, "That plot is not yours, and nobody shared it with you.");
             dest = &it->second;
         }
         std::string const why = TravelBlocker(p);
@@ -1352,6 +1405,66 @@ namespace
             return Err(p, "You can travel home again in " + std::to_string((g_travelReady[account] - now + 59) / 60) + " min.");
         g_travelReady[account] = now + (dest->plot && dest->house ? g_conf.houseTravelCooldown : g_conf.travelCooldown);
         p->TeleportTo(dest->map, dest->x, dest->y, dest->z + 0.5f, dest->o);
+    }
+
+    // The owner lets another account build on a plot, named by any of its characters.
+    void OpShare(Player* p, uint32 plotId, std::string name)
+    {
+        uint32 const account = p->GetSession()->GetAccountId();
+        auto it = g_camps.find(PLOT_KEY + plotId);
+        if (it == g_camps.end() || it->second.account != account)
+            return Err(p, "That plot is not yours.");
+        if (!g_conf.maxBuilders)
+            return Err(p, "Sharing plots is switched off on this realm.");
+        if (Throttled(p))
+            return;
+        if (!normalizePlayerName(name))
+            return Err(p, "Type the name of a character.");
+        uint32 const other = sCharacterCache->GetCharacterAccountIdByName(name);
+        if (!other)
+            return Err(p, "There is no character called " + name + ".");
+        if (other == account)
+            return Err(p, name + " is on your own account and may build there already.");
+        std::vector<Builder>& list = g_builders[plotId];
+        for (Builder const& b : list)
+            if (b.account == other)
+                return Err(p, b.name + " may build there already (that account).");
+        if (list.size() >= g_conf.maxBuilders)
+            return Err(p, "This plot has " + std::to_string(g_conf.maxBuilders) + " builders already, as many as this realm allows.");
+        list.push_back({ other, name, p->GetName() });
+        CharacterDatabase.Execute("REPLACE INTO hh_plot_helper (plot, account, name, owner_name) VALUES ({}, {}, '{}', '{}')",
+            plotId, other, name, p->GetName());
+        Ok(p, name + " may now build on this plot, and travel there.");
+        SendState(p);
+        if (Player* friendly = ObjectAccessor::FindPlayerByName(name))
+        {
+            Ok(friendly, p->GetName() + " shares a plot with you. You find it under Home.");
+            SendState(friendly);
+        }
+    }
+
+    // The owner takes the right back, or a builder gives it up.
+    void OpUnshare(Player* p, uint32 plotId, uint32 who)
+    {
+        uint32 const account = p->GetSession()->GetAccountId();
+        auto site = g_camps.find(PLOT_KEY + plotId);
+        auto it = g_builders.find(plotId);
+        if (site == g_camps.end() || it == g_builders.end())
+            return Err(p, "Nobody else builds there.");
+        bool const owner = site->second.account == account;
+        if (!owner)
+            who = account;
+        auto b = std::find_if(it->second.begin(), it->second.end(), [who](Builder const& x) { return x.account == who; });
+        if (b == it->second.end())
+            return Err(p, "Nobody else builds there.");
+        std::string const name = b->name;
+        it->second.erase(b);
+        if (it->second.empty())
+            g_builders.erase(it);
+        CharacterDatabase.Execute("DELETE FROM hh_plot_helper WHERE plot = {} AND account = {}", plotId, who);
+        Ok(p, owner ? name + " no longer builds on this plot." : "You no longer build on that plot.");
+        SendState(p);
+        SendNearby(p);
     }
 
     void Dispatch(Player* p, std::string const& payload)
@@ -1385,6 +1498,8 @@ namespace
         if (op == "RELEASE" && a.size() > 1) return OpRelease(p, ToUInt(a[1]));
         if (op == "EXPAND")  return OpExpand(p);
         if (op == "SHOW" && a.size() > 1) return OpShow(p, a[1]);
+        if (op == "SHARE" && a.size() > 2) return OpShare(p, ToUInt(a[1]), a[2]);
+        if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
         Err(p, "Unknown request.");
     }
 
@@ -1561,6 +1676,7 @@ namespace
         g_conf.structurePerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Building.PricePerYard", 20000);
         g_conf.decorPerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Decor.PricePerYard", 2000);
         g_conf.maxPlots = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPerAccount", 3), 1, 50);
+        g_conf.maxBuilders = std::min<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxBuilders", 10), 50);
         g_conf.pitchCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.Camp.PitchCooldown", 60);
         g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "");
         g_houseItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.House.Materials", "");
@@ -1617,6 +1733,10 @@ namespace
             "CREATE TABLE IF NOT EXISTS hh_plot_prop (id INT UNSIGNED NOT NULL PRIMARY KEY, plot INT UNSIGNED NOT NULL, "
             "entry INT UNSIGNED NOT NULL, x FLOAT NOT NULL, y FLOAT NOT NULL, z FLOAT NOT NULL, o FLOAT NOT NULL, KEY plot (plot)) "
             "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home plot props'");
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS hh_plot_helper (plot INT UNSIGNED NOT NULL, account INT UNSIGNED NOT NULL, "
+            "name VARCHAR(12) NOT NULL DEFAULT '', owner_name VARCHAR(12) NOT NULL DEFAULT '', PRIMARY KEY (plot, account), KEY account (account)) "
+            "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home: who else may build on a plot'");
         Migrate();
         if (QueryResult r = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'hh_plot' AND column_name = 'radius'"))
             if (r->Fetch()[0].Get<uint64>() == 0)
@@ -1672,6 +1792,16 @@ namespace
                 c.radius = f[9].Get<float>();
                 g_nextPlotId = std::max(g_nextPlotId, c.plotId + 1);
                 g_camps[c.key] = c;
+            } while (r->NextRow());
+
+        g_builders.clear();
+        if (QueryResult r = CharacterDatabase.Query("SELECT plot, account, name, owner_name FROM hh_plot_helper"))
+            do
+            {
+                Field* f = r->Fetch();
+                uint32 const plotId = f[0].Get<uint32>();
+                if (g_camps.count(PLOT_KEY + plotId))
+                    g_builders[plotId].push_back({ f[1].Get<uint32>(), f[2].Get<std::string>(), f[3].Get<std::string>() });
             } while (r->NextRow());
 
         uint32 count = 0;

@@ -566,14 +566,15 @@ local refreshBtn = PadButton("Refresh", 210, -88, function() Request("NEAR") end
 -- ------------------------------------------------------------------ home panel
 
 local home = panels.home
-HH.materials, HH.home, HH.plots = { plot = {} }, { plots = 0, maxPlots = 0, herePlot = 0 }, {}
-local PROWS = 4
+HH.materials, HH.home, HH.plots, HH.builders = { plot = {} }, { plots = 0, maxPlots = 0, herePlot = 0 }, {}, {}
+local PROWS = 5
+local ShowBuilders
 
 local homeStatus = MakeText(home, "GameFontHighlight")
 homeStatus:SetPoint("TOPLEFT", 4, -4)
 homeStatus:SetWidth(352)
 
--- the own plots, each with Travel and Give up
+-- the own plots (Travel, Share, Give up), then plots shared with you (Travel, Leave)
 local plotRows = {}
 for i = 1, PROWS do
     local row = CreateFrame("Frame", nil, home)
@@ -581,17 +582,21 @@ for i = 1, PROWS do
     row:SetPoint("TOPLEFT", 4, -24 - (i - 1) * (ROW_H + 2))
     row.text = MakeText(row, "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", 0, 0)
-    row.text:SetWidth(220)
-    row.go = MakeButton(row, "Travel", 64)
+    row.text:SetWidth(162)
+    row.go = MakeButton(row, "Travel", 60)
     row.go:SetHeight(ROW_H)
-    row.go:SetPoint("LEFT", 222, 0)
-    row.drop = MakeButton(row, "Give up", 64)
+    row.go:SetPoint("LEFT", 164, 0)
+    row.share = MakeButton(row, "Share", 60)
+    row.share:SetHeight(ROW_H)
+    row.share:SetPoint("LEFT", row.go, "RIGHT", 2, 0)
+    row.drop = MakeButton(row, "Give up", 60)
     row.drop:SetHeight(ROW_H)
-    row.drop:SetPoint("LEFT", row.go, "RIGHT", 2, 0)
+    row.drop:SetPoint("LEFT", row.share, "RIGHT", 2, 0)
     row.go:SetScript("OnClick", function(self) Request("TRAVEL", self:GetParent().plotId) end)
+    row.share:SetScript("OnClick", function(self) ShowBuilders(self:GetParent().plotId, self:GetParent().label) end)
     row.drop:SetScript("OnClick", function(self)
         local r = self:GetParent()
-        local dlg = StaticPopup_Show("HEARTHANDHOME_RELEASE", r.label or "this plot")
+        local dlg = StaticPopup_Show(r.owner and "HEARTHANDHOME_LEAVE" or "HEARTHANDHOME_RELEASE", r.label or "this plot")
         if dlg then dlg.data = r.plotId end
     end)
     row:Hide()
@@ -645,8 +650,13 @@ local function UpdateHome()
         if plot then
             local zone = plot.zone ~= "" and plot.zone or "Somewhere"
             r.label = zone .. (plot.house ~= "" and (" - " .. plot.house) or "")
-            r.text:SetText((plot.id == h.herePlot and "|cff60ff60" or "") .. r.label .. (plot.id == h.herePlot and "|r" or ""))
+            r.owner = plot.owner ~= "" and plot.owner or nil
+            local shown = r.label .. (r.owner and ("|cffa0a0ff (" .. r.owner .. ")|r") or "")
+            local n = #(HH.builders[plot.id] or {})
+            if not r.owner and n > 0 then shown = shown .. string.format(" |cffa0a0ff+%d|r", n) end
+            r.text:SetText((plot.id == h.herePlot and "|cff60ff60" or "") .. shown .. (plot.id == h.herePlot and "|r" or ""))
             r.plotId = plot.id
+            if r.owner then r.share:Hide(); r.drop:SetText("Leave") else r.share:Show(); r.drop:SetText("Give up") end
             if (HH.state.cooldown or 0) > 0 then r.go:Disable() else r.go:Enable() end
             r:Show()
         else
@@ -685,6 +695,98 @@ StaticPopupDialogs["HEARTHANDHOME_EXPAND"] = {
     OnAccept = function() Request("EXPAND") end,
     timeout = 0, whileDead = false, hideOnEscape = true,
 }
+StaticPopupDialogs["HEARTHANDHOME_LEAVE"] = {
+    text = "Stop building on %s? Only its owner can share it with you again.",
+    button1 = YES, button2 = NO,
+    OnAccept = function(self) Request("UNSHARE", self.data, 0) end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+StaticPopupDialogs["HEARTHANDHOME_SHARE"] = {
+    text = "Who may build on %s? Type the name of one of their characters.",
+    button1 = ACCEPT, button2 = CANCEL,
+    hasEditBox = true, maxLetters = 12,
+    OnAccept = function(self)
+        local name = self.editBox:GetText()
+        if name and name ~= "" then Request("SHARE", self.data, name) end
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local parent = self:GetParent()
+        local name = self:GetText()
+        if name and name ~= "" then Request("SHARE", parent.data, name) end
+        parent:Hide()
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+    OnShow = function(self) self.editBox:SetText(""); self.editBox:SetFocus() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+-- builders of one plot: everyone listed may build, arrange, remove and expand there
+local bf = CreateFrame("Frame", "HearthAndHomeBuilders", f)
+bf:SetSize(240, 330)
+bf:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, 0)
+bf:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 32,
+    insets = { left = 11, right = 12, top = 12, bottom = 11 },
+})
+bf:EnableMouse(true)
+bf:Hide()
+local bfTitle = MakeText(bf, "GameFontNormal")
+bfTitle:SetPoint("TOPLEFT", 18, -18)
+bfTitle:SetWidth(200)
+local bfClose = CreateFrame("Button", nil, bf, "UIPanelCloseButton")
+bfClose:SetPoint("TOPRIGHT", -4, -4)
+local bfNote = MakeText(bf, "GameFontDisableSmall")
+bfNote:SetPoint("BOTTOMLEFT", 18, 48)
+bfNote:SetWidth(204)
+bfNote:SetText("They may build, arrange, remove, expand and travel there. Only you can give the plot up.")
+local bfAdd = MakeButton(bf, "Add a builder", 140)
+bfAdd:SetPoint("BOTTOMLEFT", 16, 16)
+bfAdd:SetScript("OnClick", function()
+    local dlg = StaticPopup_Show("HEARTHANDHOME_SHARE", bf.label or "this plot")
+    if dlg then dlg.data = bf.plotId end
+end)
+local bRows = {}
+for i = 1, 10 do
+    local row = CreateFrame("Frame", nil, bf)
+    row:SetSize(204, ROW_H)
+    row:SetPoint("TOPLEFT", 18, -40 - (i - 1) * (ROW_H + 2))
+    row.text = MakeText(row, "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 0, 0)
+    row.text:SetWidth(130)
+    row.del = MakeButton(row, "Remove", 70)
+    row.del:SetHeight(ROW_H)
+    row.del:SetPoint("RIGHT", 0, 0)
+    row.del:SetScript("OnClick", function(self) Request("UNSHARE", bf.plotId, self:GetParent().account) end)
+    row:Hide()
+    bRows[i] = row
+end
+
+local function UpdateBuilders()
+    if not bf:IsShown() then return end
+    local list = HH.builders[bf.plotId] or {}
+    bfTitle:SetText("Builders: " .. (bf.label or "plot"))
+    for i, r in ipairs(bRows) do
+        local b = list[i]
+        if b then
+            r.text:SetText(b.name)
+            r.account = b.account
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
+    if #list == 0 then bRows[1].text:SetText("|cffa0a0a0Only you so far.|r"); bRows[1].del:Hide(); bRows[1]:Show()
+    else bRows[1].del:Show() end
+end
+
+ShowBuilders = function(plotId, label)
+    bf.plotId, bf.label = plotId, label
+    bf:Show()
+    UpdateBuilders()
+end
+
 StaticPopupDialogs["HEARTHANDHOME_RELEASE"] = {
     text = "Give up %s? The plot and everything built on it are gone for good, and nothing is refunded.",
     button1 = YES, button2 = NO,
@@ -731,15 +833,24 @@ handlers.HS = function(a)
     UpdateHome()
     UpdateBuild()
 end
-handlers.HLB = function() HH.pendingPlots = {} end
+handlers.HLB = function() HH.pendingPlots, HH.pendingBuilders = {}, {} end
 handlers.HL = function(a)
     if HH.pendingPlots then
-        HH.pendingPlots[#HH.pendingPlots + 1] = { id = tonumber(a[2]), zone = a[3] or "", house = a[4] or "" }
+        HH.pendingPlots[#HH.pendingPlots + 1] = { id = tonumber(a[2]), zone = a[3] or "", house = a[4] or "", owner = a[5] or "" }
+    end
+end
+handlers.HP = function(a)
+    if HH.pendingBuilders then
+        local id = tonumber(a[2])
+        HH.pendingBuilders[id] = HH.pendingBuilders[id] or {}
+        table.insert(HH.pendingBuilders[id], { account = tonumber(a[3]), name = a[4] or "?" })
     end
 end
 handlers.HLE = function()
     HH.plots, HH.pendingPlots = HH.pendingPlots or {}, nil
+    HH.builders, HH.pendingBuilders = HH.pendingBuilders or {}, nil
     UpdateHome()
+    UpdateBuilders()
 end
 handlers.HB = function() HH.pendingMats = { plot = {} } end
 handlers.HM = function(a)

@@ -24,6 +24,8 @@ Not allowed: cities, towns, sanctuaries, instances, water, indoors, within 40 ya
 - **Decor.** The *Build* tab also holds the world's own decor - trees and plants, rocks, fountains and wells, fences and paths, lamps and torches, furniture, banners and statues, crates and tools - sorted by kind and by people, for camps and plots alike. Priced by size (20 silver per yard).
 - **Buildings.** On a plot, the *Build* tab offers the game's own buildings - about every whole building WotLK has, sorted by kind (homes, towers and walls, bridges, farm and craft, halls and temples, other) and by people (Human, Orc, Tauren, Troll, Dwarf, Night Elf, Undead, Northrend ...). Place as many as the plot holds and arrange them under *Arrange* in steps up to 10 yards. *Show it here* puts a building up for 30 seconds first. The price follows the size (2 gold per yard). Build a farmstead, a village or a fortress; a dwelling names the plot in your list and shortens the trip home to 10 minutes.
 
+- **Building together.** *Share* next to a plot in the *Home* tab lets other players build there too - type the name of any of their characters, and their whole account may build, arrange, remove, expand and travel there (up to 10 builders per plot, a setting). The plot appears in their list with your name; they can leave it, you can take the right back. Only the owner can give a plot up. Camps stay personal.
+
 Prices are settings; materials can be required on top (off by default). Retail houses with rooms behind the door, and a gizmo to place things, come with stage 3. Plots from version 0.2 become plots of their own on the first start of 0.3.
 
 ## Install
@@ -44,7 +46,7 @@ All in `mod_hearth_and_home.conf`: prices, the number of pieces per camp, the ca
 
 ## How it works
 
-Camp pieces are ordinary 3.3.5a game objects in a phase of their own. Players near a camp get that phase added, so they see the camp and the normal world together; everyone else does not see it. Camps closer than 600 yards use different phase bits (20 to 31 by default). Camps and pieces live in the characters database (`hh_camp`, `hh_camp_prop`, `hh_kit`, `hh_plot`, `hh_plot_prop`), not in the world database, so a world database reimport keeps them.
+Camp pieces are ordinary 3.3.5a game objects in a phase of their own. Players near a camp get that phase added, so they see the camp and the normal world together; everyone else does not see it. Camps closer than 600 yards use different phase bits (20 to 31 by default). Camps and pieces live in the characters database (`hh_camp`, `hh_camp_prop`, `hh_kit`, `hh_plot`, `hh_plot_prop`, `hh_plot_helper`), not in the world database, so a world database reimport keeps them.
 
 ## Roadmap
 

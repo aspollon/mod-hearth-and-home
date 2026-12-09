@@ -205,6 +205,13 @@ HearthAndHome.Plot.Gap = 20
 HearthAndHome.Plot.MaxPropsCap = 0
 
 #
+#    HearthAndHome.Plot.MaxBuilders
+#        Description: How many other players an owner may let build on one plot (0 = sharing off).
+#        Default:     10
+
+HearthAndHome.Plot.MaxBuilders = 10
+
+#
 #    HearthAndHome.Building.PricePerYard
 #        Description: Copper per yard of a building's size (a 30-yard house costs 60 gold at the default; at least 1 gold).
 #        Default:     20000
