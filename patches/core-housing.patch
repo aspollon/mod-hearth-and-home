@@ -1,6 +1,26 @@
+diff --git a/src/server/coa/AscensionCompat.cpp b/src/server/coa/AscensionCompat.cpp
+index cff858dc3..7cc3f3516 100644
+--- a/src/server/coa/AscensionCompat.cpp
++++ b/src/server/coa/AscensionCompat.cpp
+@@ -281,11 +281,13 @@ constexpr uint16 CMSG_RECOVER_DELETED_ITEM = 0x05E4;
+ constexpr uint16 CMSG_CLAIM_TUTORIAL_REWARD = 0x06A8;
+ constexpr uint16 CMSG_EQUIPMENTSET_ITEM_PLACE_IN_BANK = 0x055E;
+ 
+-constexpr std::array<uint16, 10> MODULE_EXTENSION_OPCODES = {
++constexpr std::array<uint16, 15> MODULE_EXTENSION_OPCODES = {
+     0x0682, 0x0684,
+     0x05DA, 0x05DC, CMSG_COA_RESPAWN_AT_CHECKPOINT,
+     CMSG_QUERY_VENDORED_ITEM_RECOVERY, CMSG_RECOVER_VENDORED_ITEM,
+-    CMSG_QUERY_DELETED_ITEM_RECOVERY, CMSG_RECOVER_DELETED_ITEM, CMSG_CLAIM_TUTORIAL_REWARD};
++    CMSG_QUERY_DELETED_ITEM_RECOVERY, CMSG_RECOVER_DELETED_ITEM, CMSG_CLAIM_TUTORIAL_REWARD,
++    // Hearth & Home housing messages (HousingHandler.cpp)
++    CMSG_HH_HOUSING_HELLO, CMSG_HH_HOUSING_CATALOG, CMSG_HH_HOUSING_EDIT, CMSG_HH_HOUSING_ENTER, CMSG_HH_HOUSING_ACTION};
+ 
+ constexpr std::array<uint16, 6> CORE_EXTENSION_OPCODES = {CMSG_RESET_DUNGEONS, CMSG_PORT_GRAVEYARD,
+     CMSG_TAXI_REQUEST_EARLY_LANDING, CMSG_STABLE_DELETE_PET, CMSG_QUERY_INSTANCE_BINDS, CMSG_RESET_INSTANCE};
 diff --git a/src/server/game/Handlers/HousingHandler.cpp b/src/server/game/Handlers/HousingHandler.cpp
 new file mode 100644
-index 0000000..90d9fee
+index 000000000..90d9feebd
 --- /dev/null
 +++ b/src/server/game/Handlers/HousingHandler.cpp
 @@ -0,0 +1,27 @@
@@ -33,7 +53,7 @@ index 0000000..90d9fee
 +}
 diff --git a/src/server/game/Handlers/HousingHooks.h b/src/server/game/Handlers/HousingHooks.h
 new file mode 100644
-index 0000000..85f7c01
+index 000000000..85f7c01f0
 --- /dev/null
 +++ b/src/server/game/Handlers/HousingHooks.h
 @@ -0,0 +1,36 @@
@@ -74,7 +94,7 @@ index 0000000..85f7c01
 +
 +#endif
 diff --git a/src/server/game/Handlers/SpellHandler.cpp b/src/server/game/Handlers/SpellHandler.cpp
-index c82a822..b011c4b 100644
+index 714036b15..7be07f300 100644
 --- a/src/server/game/Handlers/SpellHandler.cpp
 +++ b/src/server/game/Handlers/SpellHandler.cpp
 @@ -15,6 +15,7 @@
@@ -85,7 +105,7 @@ index c82a822..b011c4b 100644
  #include "DBCStores.h"
  #include "GameObjectAI.h"
  #include "Log.h"
-@@ -777,6 +778,9 @@ void WorldSession::HandleMirrorImageDataRequest(WorldPacket& recvData)
+@@ -799,6 +800,9 @@ void WorldSession::HandleMirrorImageDataRequest(WorldPacket& recvData)
      if (!unit)
          return;
  
@@ -96,7 +116,7 @@ index c82a822..b011c4b 100644
          return;
  
 diff --git a/src/server/game/Maps/MapInstanced.cpp b/src/server/game/Maps/MapInstanced.cpp
-index 5967989..932bd97 100644
+index 596798967..932bd972a 100644
 --- a/src/server/game/Maps/MapInstanced.cpp
 +++ b/src/server/game/Maps/MapInstanced.cpp
 @@ -18,6 +18,7 @@
@@ -123,7 +143,7 @@ index 5967989..932bd97 100644
      {
          Difficulty realdiff = player->GetDifficulty(IsRaid());
 diff --git a/src/server/game/Server/Protocol/Opcodes.cpp b/src/server/game/Server/Protocol/Opcodes.cpp
-index 2fbff78..a1cd47a 100644
+index f68e12d0a..dbe5b98a5 100644
 --- a/src/server/game/Server/Protocol/Opcodes.cpp
 +++ b/src/server/game/Server/Protocol/Opcodes.cpp
 @@ -1466,6 +1466,11 @@ void OpcodeTable::Initialize()
@@ -139,7 +159,7 @@ index 2fbff78..a1cd47a 100644
      // Default every other extension slot to a safe NULL handler so an
      // unregistered custom opcode can never null-dereference opcodeTable[].
 diff --git a/src/server/game/Server/Protocol/Opcodes.h b/src/server/game/Server/Protocol/Opcodes.h
-index e8c536b..93594ae 100644
+index e8c536ba0..93594ae9a 100644
 --- a/src/server/game/Server/Protocol/Opcodes.h
 +++ b/src/server/game/Server/Protocol/Opcodes.h
 @@ -1434,6 +1434,21 @@ enum Opcodes : uint16
@@ -165,7 +185,7 @@ index e8c536b..93594ae 100644
  };
  
 diff --git a/src/server/game/Server/WorldSession.h b/src/server/game/Server/WorldSession.h
-index de68730..fa0f650 100644
+index de68730a6..fa0f65071 100644
 --- a/src/server/game/Server/WorldSession.h
 +++ b/src/server/game/Server/WorldSession.h
 @@ -1126,6 +1126,7 @@ public:                                                 // opcodes handlers

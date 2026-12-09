@@ -11,7 +11,7 @@
       "name": "Housing messages and house instances (Hearth & Home retail houses)",
       "target": "core",
       "file": "patches/core-housing.patch",
-      "notNeededWhen": "src/server/game/Handlers/HousingHooks.h|InstancePicker",
+      "notNeededWhen": "src/server/coa/AscensionCompat.cpp|CMSG_HH_HOUSING_ACTION",
       "required": true,
       "why": "The retail house editor talks to the server with five new client messages, and each house is its own instance that its owner and visitors share. Both need a small hook in the core, after Esteria's housing; while the module leaves them unset, the core behaves as before."
     }
