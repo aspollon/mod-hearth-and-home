@@ -20,9 +20,10 @@ Not allowed: cities, towns, sanctuaries, instances, water, indoors, within 40 ya
 
 - **Camp.** A camp kit costs 15 gold once. Pitch it anywhere in the open world, pack it up when you move on and pitch it somewhere else - free, with everything you built in it. Sitting by a fire rests you like an inn.
 - **Plots.** In the *Home* tab, buy the land you stand on as a plot for 100 gold. A plot is yours for good, separate from your camp: 45 yards wide, 120 pieces, seen from 120 yards, and you rest anywhere on it like in an inn. You can own up to 3 plots (a setting); each keeps 100 yards from other camps and plots. Travel to each from the list, or give one up.
-- **House.** On a plot, pick one of about 20 buildings of the game (houses, huts, a barn, troll and draenei huts) and build it for 250 gold. It goes up in front of you with the door facing you; turn and move it under *Arrange*. *Show it here* puts a building up for 30 seconds so you can see it first. Another house in the same spot costs 50 gold. Travel to a plot with a house waits 10 minutes instead of 30.
+- **Expand.** Standing on a plot, the *Home* tab expands it by 15 yards at a time, up to 150, while the land around is free (50 gold, then 100, 150 ...). A bigger plot holds more pieces.
+- **Buildings.** On a plot, the *Build* tab offers the game's own buildings - about every whole building WotLK has, sorted by kind (homes, towers and walls, bridges, farm and craft, halls and temples, other) and by people (Human, Orc, Tauren, Troll, Dwarf, Night Elf, Undead, Northrend ...). Place as many as the plot holds and arrange them under *Arrange* in steps up to 10 yards. *Show it here* puts a building up for 30 seconds first. The price follows the size (2 gold per yard). Build a farmstead, a village or a fortress; a dwelling names the plot in your list and shortens the trip home to 10 minutes.
 
-Prices are settings; materials can be required on top (off by default). These are the game's own buildings; retail houses with rooms behind the door come with stage 3. Plots from version 0.2 become plots of their own on the first start of 0.3.
+Prices are settings; materials can be required on top (off by default). Retail houses with rooms behind the door, and a gizmo to place things, come with stage 3. Plots from version 0.2 become plots of their own on the first start of 0.3.
 
 ## Install
 

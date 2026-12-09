@@ -37,7 +37,6 @@
 namespace
 {
     constexpr char PREFIX[] = "HNH";
-    constexpr float PHASE_REUSE_RADIUS = 600.0f;   // two camps closer than this never share a bit (> 2x the widest view)
     constexpr uint32 TICK_MS = 1000;
     constexpr uint32 LOGIN_DELAY_MS = 3000;        // the client drops a phase change sent during login
     constexpr uint32 PROP_COOLDOWN_MS = 500;       // every spawn burns a map GUID that is never returned
@@ -69,6 +68,12 @@ namespace
         uint32 houseChangePrice = 500000;
         uint32 houseTravelCooldown = 600;
         uint32 maxPlots = 3;
+        float plotMaxRadius = 150.0f;
+        float plotStep = 15.0f;
+        float plotGap = 20.0f;
+        uint32 expandPrice = 500000;
+        uint32 plotMaxPropsCap = 1000;
+        uint32 structurePerYard = 20000;
         uint32 pitchCooldown = 60;
         std::vector<std::pair<uint32, uint32>> plotItems, houseItems;   // item entry, count
     } g_conf;
@@ -132,44 +137,14 @@ namespace
 
     std::vector<PropDef const*> g_props;   // the catalogue entries that passed the startup check
 
-    // Stock buildings that exist as map objects (type 14); checked at startup, labelled by their model.
-    struct HouseDef
-    {
-        char const* key;
-        uint32 entry;
-        char const* label;
-    };
-
-    HouseDef const g_houseCatalogue[] =
-    {
-        { "house",       19006, "House" },
-        { "house2",      19253, "House" },
-        { "house3",      19286, "House" },
-        { "smallhouse",  19262, "Small House" },
-        { "swamphouse",  19287, "Swamp House" },
-        { "blackrock",   19285, "Blackrock House" },
-        { "barn",        19002, "Barn" },
-        { "hut",         19013, "Hut" },
-        { "hut2",        19014, "Hut" },
-        { "hut3",        19241, "Hut" },
-        { "hut4",        19277, "Hut" },
-        { "hut5",        19297, "Hut" },
-        { "hut6",        19298, "Hut" },
-        { "bamboo",      19064, "Bamboo House" },
-        { "trollshop",   19307, "Troll Shop House" },
-        { "trollhut",    19311, "Troll Hut" },
-        { "trollsmall",  19312, "Small Troll Hut" },
-        { "trolldesert", 19309, "Desert Troll Hut" },
-        { "draenei",     19387, "Draenei Hut" },
-        { "draenei2",    19389, "Draenei Hut" },
-        { "desert",      19247, "Desert Building" },
-    };
-
+    // Whole buildings of the game (map objects, type 14), gathered at startup, sorted into categories.
     struct House
     {
-        HouseDef const* def;
-        std::string label;   // with the model's name, so look-alike entries can be told apart
-        float side, centre;
+        uint32 entry = 0;
+        std::string key, label, category, style;
+        float side = 0, centre = 0;
+        uint32 price = 0;
+        bool home = false;   // a dwelling: names the plot in the list and shortens the trip home
     };
     std::vector<House> g_houses;
 
@@ -193,6 +168,7 @@ namespace
         float x = 0, y = 0, z = 0, o = 0;
         uint8 bit = 0;
         uint32 house = 0;      // plots: prop id of the house, 0 without
+        float radius = 0;      // plots: grows when expanded
         std::vector<Prop> props;
     };
     constexpr uint32 PLOT_KEY = 0x80000000u;
@@ -342,14 +318,22 @@ namespace
         return true;
     }
 
-    float RadiusOf(Camp const& c) { return c.plot ? std::max(g_conf.plotRadius, g_conf.radius) : g_conf.radius; }
-    float ViewOf(Camp const& c) { return c.plot ? std::max(g_conf.plotView, RadiusOf(c) + 5.0f) : g_conf.viewDist; }
-    uint32 MaxPropsOf(Camp const& c) { return c.plot ? std::max(g_conf.plotMaxProps, g_conf.maxProps) : g_conf.maxProps; }
+    float RadiusOf(Camp const& c) { return c.plot ? std::max(c.radius, g_conf.plotRadius) : g_conf.radius; }
+    float ViewOf(Camp const& c) { return c.plot ? RadiusOf(c) + std::max(g_conf.plotView - g_conf.plotRadius, 5.0f) : g_conf.viewDist; }
+    uint32 MaxPropsOf(Camp const& c)
+    {
+        if (!c.plot)
+            return g_conf.maxProps;
+        float const grow = RadiusOf(c) / g_conf.plotRadius;
+        return std::min(g_conf.plotMaxPropsCap, uint32(float(std::max(g_conf.plotMaxProps, g_conf.maxProps)) * grow * grow));
+    }
+    // two sites closer than this never share a phase bit: both views and some slack
+    float ReuseRadius() { return std::max(600.0f, 2.0f * (g_conf.plotMaxRadius + g_conf.plotView - g_conf.plotRadius) + 50.0f); }
 
     House const* FindHouse(std::string const& key)
     {
         for (House const& h : g_houses)
-            if (key == h.def->key)
+            if (key == h.key)
                 return &h;
         return nullptr;
     }
@@ -357,7 +341,7 @@ namespace
     House const* FindHouseByEntry(uint32 entry)
     {
         for (House const& h : g_houses)
-            if (h.def->entry == entry)
+            if (h.entry == entry)
                 return &h;
         return nullptr;
     }
@@ -419,39 +403,94 @@ namespace
     std::string ModelOf(uint32 entry);
     std::pair<float, float> BoxOf(uint32 entry);
 
+    bool Has(std::string const& text, std::initializer_list<char const*> words)
+    {
+        for (char const* w : words)
+            if (text.find(w) != std::string::npos)
+                return true;
+        return false;
+    }
+
+    // Which people built it, from the name and the model's folders.
+    std::string StyleOf(std::string const& both)
+    {
+        if (Has(both, { "tauren", "thunderbluff", "thunder bluff", "mulgore", "taunka" })) return "Tauren";
+        if (Has(both, { "bloodelf", "blood elf", "silvermoon", "quel" })) return "Blood Elf";
+        if (Has(both, { "nightelf", "night elf", "darnassus", "ashenvale", "teldrassil", "kalidar" })) return "Night Elf";
+        if (Has(both, { "draenei", "exodar", "shattrath", "azuremyst" })) return "Draenei";
+        if (Has(both, { "troll", "darkspear", "zandalar", "sen'jin", "senjin" })) return "Troll";
+        if (Has(both, { "orc_", "orcish", "\\orc", " orc", "horde", "grunt", "durotar", "barrens", "razor hill" })) return "Orc";
+        if (Has(both, { "dwarf", "ironforge", "dunmorogh", "dun morogh", "dunmor", "khaz", "loch" })) return "Dwarf";
+        if (Has(both, { "gnome", "gnomer" })) return "Gnome";
+        if (Has(both, { "goblin", "gadget", "ratchet" })) return "Goblin";
+        if (Has(both, { "undead", "forsaken", "plague", "scourge", "lordaeron", "tirisfal", "necro" })) return "Undead";
+        if (Has(both, { "human", "stormwind", "goldshire", "duskwood", "elwynn", "westfall", "redridge", "alliance", "lakeshire" })) return "Human";
+        if (Has(both, { "northrend", "vrykul", "tuskarr", "nerubian", "nerub", "howling", "dragonblight", "grizzly" })) return "Northrend";
+        if (Has(both, { "outland", "hellfire", "nagrand", "zangar", "netherstorm", "auchindoun", "ogre" })) return "Outland";
+        return "Other";
+    }
+
+    // Every map-object building that fits a plot; whole cities, dungeon pieces and transports stay out.
     void BuildHouses()
     {
         g_houses.clear();
         std::vector<std::string> seen;
-        for (HouseDef const& def : g_houseCatalogue)
+        GameObjectTemplateContainer const* all = sObjectMgr->GetGameObjectTemplates();
+        std::vector<GameObjectTemplate const*> sorted;
+        for (auto const& [entry, tpl] : *all)
+            if (tpl.type == GAMEOBJECT_TYPE_MAP_OBJECT)
+                sorted.push_back(&tpl);
+        std::sort(sorted.begin(), sorted.end(), [](auto a, auto b) { return a->entry < b->entry; });
+        for (GameObjectTemplate const* tpl : sorted)
         {
-            GameObjectTemplate const* tpl = sObjectMgr->GetGameObjectTemplate(def.entry);
-            std::string const model = ModelOf(def.entry);
-            if (!tpl || model.empty() || (tpl->type != GAMEOBJECT_TYPE_MAP_OBJECT && tpl->type != GAMEOBJECT_TYPE_GENERIC))
-            {
-                LOG_WARN("module", "Hearth & Home: house '{}' (entry {}) has no usable template or model, left out", def.key, def.entry);
+            std::string const model = ModelOf(tpl->entry);
+            std::string lowModel = model, name = tpl->name;
+            std::transform(lowModel.begin(), lowModel.end(), lowModel.begin(), ::tolower);
+            std::string low = name;
+            std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+            if (lowModel.size() < 5 || lowModel.compare(lowModel.size() - 4, 4, ".wmo") != 0)
                 continue;
-            }
-            std::string lower = model;
-            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-            if (std::find(seen.begin(), seen.end(), lower) != seen.end())
-                continue;   // another entry with the same building
-            auto const box = BoxOf(def.entry);
-            if (box.first > 2.0f * g_conf.plotRadius)
-            {
-                LOG_WARN("module", "Hearth & Home: house '{}' is {:.0f} yd across, more than a plot holds; left out", def.key, box.first);
+            if (Has(low + " " + lowModel, { "instance", "deadmines", "lair", "balcony", " city", "stormwind", "ironforge", "orgrimmar",
+                    "undercity", "booty bay", "blackrock", "zul'", "zulgurub", "prison cage", "arena", "transport", "ship", "zeppelin",
+                    "boat", "test", "collision", "dungeon", "raid", "onyxia", "nefarian", "naxx", "ulduar", "icecrown", "dalaran" }))
                 continue;
-            }
-            seen.push_back(lower);
-            // "World\wmo\Azeroth\Buildings\Human_Farm\Farm.wmo" -> "Farm"
+            if (std::find(seen.begin(), seen.end(), lowModel) != seen.end())
+                continue;
+            auto const box = BoxOf(tpl->entry);
+            if (box.first < 2.0f || box.first > 2.0f * g_conf.plotMaxRadius)
+                continue;
+            seen.push_back(lowModel);
+
+            House h;
+            h.entry = tpl->entry;
+            h.key = "s" + std::to_string(tpl->entry);
+            h.side = box.first;
+            h.centre = box.second;
+            std::string const both = low + " " + lowModel;
+            if (Has(both, { "bridge" }))
+                h.category = "Bridges";
+            else if (Has(both, { "tower", "wall", "gate", "post", "fort", "keep", "barrack", "bastion", "palisade", "castle", "bunker" }))
+                h.category = "Towers & Walls";
+            else if (Has(both, { "house", "hut", "cabin", "cottage", "shack", "home", "tent", "dwelling" }))
+                h.category = "Homes", h.home = true;
+            else if (Has(both, { "farm", "barn", "mill", "stable", "smith", "forge", "lumber", "mine", "shed", "silo", "dock", "pier", "kennel" }))
+                h.category = "Farm & Craft";
+            else if (Has(both, { "inn", "hall", "chapel", "abbey", "church", "temple", "shrine", "ziggurat", "altar", "cathedral", "tavern", "town" }))
+                h.category = "Halls & Temples";
+            else
+                h.category = "Other buildings";
+            h.style = StyleOf(both);
+            // "World\\wmo\\Azeroth\\Buildings\\Human_Farm\\Farm.wmo" -> "Farm"
             size_t const slash = model.find_last_of("\\/");
             std::string stem = model.substr(slash == std::string::npos ? 0 : slash + 1);
             if (size_t dot = stem.rfind('.'); dot != std::string::npos)
                 stem.resize(dot);
             std::replace(stem.begin(), stem.end(), '_', ' ');
-            g_houses.push_back({ &def, std::string(def.label) + " (" + stem + ")", box.first, box.second });
+            h.label = name + " (" + stem + ")";
+            h.price = std::max<uint32>(10000, uint32(h.side * float(g_conf.structurePerYard)));
+            g_houses.push_back(h);
         }
-        LOG_INFO("module", "Hearth & Home: {} of {} houses available", g_houses.size(), std::size(g_houseCatalogue));
+        LOG_INFO("module", "Hearth & Home: {} buildings available for plots", g_houses.size());
     }
 
     void BuildCatalogue()
@@ -570,8 +609,8 @@ namespace
     {
         if (c.plot)
         {
-            CharacterDatabase.Execute("REPLACE INTO hh_plot (id, account, map, x, y, z, o, phase_bit, house_prop) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {})",
-                c.plotId, c.account, c.map, c.x, c.y, c.z, c.o, c.bit, c.house);
+            CharacterDatabase.Execute("REPLACE INTO hh_plot (id, account, map, x, y, z, o, phase_bit, house_prop, radius) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                c.plotId, c.account, c.map, c.x, c.y, c.z, c.o, c.bit, c.house, RadiusOf(c));
             return;
         }
         CharacterDatabase.Execute("REPLACE INTO hh_camp (account, map, x, y, z, o, phase_bit) VALUES ({}, {}, {}, {}, {}, {}, {})",
@@ -609,7 +648,7 @@ namespace
     {
         uint32 used = 0;
         for (auto const& [key, c] : g_camps)
-            if (key != ignoreKey && Standing(c) && c.map == mapId && Dist2D(c.x, c.y, x, y) < PHASE_REUSE_RADIUS)
+            if (key != ignoreKey && Standing(c) && c.map == mapId && Dist2D(c.x, c.y, x, y) < ReuseRadius())
                 used |= 1u << c.bit;
         for (uint8 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
             if (!(used & (1u << bit)))
@@ -665,7 +704,8 @@ namespace
         {
             if (key == ignoreKey || !Standing(c) || c.map != map->GetId())
                 continue;
-            float const need = (forPlot || c.plot) ? g_conf.plotMinDist : g_conf.minDist;
+            float const mine = forPlot ? g_conf.plotRadius : g_conf.radius;
+            float const need = (forPlot || c.plot) ? std::max(g_conf.plotMinDist, mine + RadiusOf(c) + g_conf.plotGap) : g_conf.minDist;
             if (Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY()) < need)
                 return c.plot ? "Too close to someone's home." : "Too close to another camp.";
         }
@@ -719,6 +759,15 @@ namespace
 
     // ---------------------------------------------------------------- replies
 
+    // Each step costs one more share than the last: 50 g, 100 g, 150 g ...
+    uint32 ExpandPriceOf(Camp const* c)
+    {
+        if (!c || !c->plot || RadiusOf(*c) + 0.5f >= g_conf.plotMaxRadius)
+            return 0;
+        uint32 const done = uint32((RadiusOf(*c) - g_conf.plotRadius) / g_conf.plotStep + 0.5f);
+        return g_conf.expandPrice * (done + 1);
+    }
+
     void SendState(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
@@ -744,9 +793,11 @@ namespace
                     houseEntry = prop.entry;
         House const* h = FindHouseByEntry(houseEntry);
         std::vector<Camp*> plots = OwnPlots(account);
-        Send(p, Join("HS", g_conf.homes ? 1 : 0, uint32(plots.size()), g_conf.maxPlots, g_conf.plotPrice, g_conf.housePrice, g_conf.houseChangePrice,
-            here && here->plot ? here->plotId : 0, h ? h->def->key : "", Clean(h ? h->label : "", 80),
-            here ? uint32(here->props.size()) : 0, here ? MaxPropsOf(*here) : 0));
+        float const r = here && here->plot ? RadiusOf(*here) : 0.0f;
+        Send(p, Join("HS", g_conf.homes ? 1 : 0, uint32(plots.size()), g_conf.maxPlots, g_conf.plotPrice, ExpandPriceOf(here), 0,
+            here && here->plot ? here->plotId : 0, h ? h->key : "", Clean(h ? h->label : "", 80),
+            here ? uint32(here->props.size()) : 0, here ? MaxPropsOf(*here) : 0, uint32(r), uint32(std::min(r + g_conf.plotStep, g_conf.plotMaxRadius)),
+            uint32(g_conf.plotMaxRadius)));
         Send(p, "HLB");
         for (Camp* c : plots)
         {
@@ -759,17 +810,12 @@ namespace
         Send(p, "HLE");
     }
 
-    // Homes: the buildings and what each step costs, sent once with HELLO.
+    // What a plot costs in materials, sent once with HELLO.
     void SendHomes(Player* p)
     {
         Send(p, "HB");
-        for (House const& h : g_houses)
-            Send(p, Join("HT", h.def->key, Clean(h.label, 80), Clean(ModelOf(h.def->entry), 150),
-                Acore::StringFormat("{:.2f}", h.side), Acore::StringFormat("{:.2f}", h.centre)));
         for (auto const& [entry, count] : g_conf.plotItems)
             Send(p, Join("HM", "plot", entry, count, Clean(ItemName(entry), 60)));
-        for (auto const& [entry, count] : g_conf.houseItems)
-            Send(p, Join("HM", "house", entry, count, Clean(ItemName(entry), 60)));
         Send(p, "HE");
     }
 
@@ -780,8 +826,12 @@ namespace
         {
             auto const box = BoxOf(d->entry);
             Send(p, Join("CT", d->key, d->label, PropPrice(d), Clean(ModelOf(d->entry), 150),
-                Acore::StringFormat("{:.2f}", box.first), Acore::StringFormat("{:.2f}", box.second)));
+                Acore::StringFormat("{:.2f}", box.first), Acore::StringFormat("{:.2f}", box.second), "Camp", "All"));
         }
+        if (g_conf.homes)
+            for (House const& h : g_houses)
+                Send(p, Join("CT", h.key, Clean(h.label, 80), h.price, Clean(ModelOf(h.entry), 150),
+                    Acore::StringFormat("{:.2f}", h.side), Acore::StringFormat("{:.2f}", h.centre), h.category, h.style));
         Send(p, "CE");
     }
 
@@ -802,7 +852,7 @@ namespace
                     break;
                 PropDef const* def = FindDefByEntry(prop->entry);
                 House const* house = def ? nullptr : FindHouseByEntry(prop->entry);
-                Send(p, Join("PL", prop->id, def ? def->key : house ? house->def->key : "?",
+                Send(p, Join("PL", prop->id, def ? def->key : house ? house->key : "?",
                     Clean(def ? def->label : house ? house->label : "Prop", 80), d));
             }
         }
@@ -874,7 +924,7 @@ namespace
     {
         Prop prop;
         prop.id = g_nextPropId++;
-        prop.entry = h.def->entry;
+        prop.entry = h.entry;
         float const a = p->GetOrientation();
         float const ahead = h.side * 0.5f + 3.0f;
         prop.x = p->GetPositionX() + std::cos(a) * ahead;
@@ -922,15 +972,12 @@ namespace
         if (!h)
             return Err(p, "Unknown building.");
         DropGhost(plot->account);
-        Prop* old = FindProp(*plot, plot->house);
-        Prop spot = old ? *old : MakeHouseProp(p, *h);
+        Prop const spot = MakeHouseProp(p, *h);
         Ghost& g = g_ghosts[plot->account];
         g.map = p->GetMapId();
         g.site = plot->key;
-        g.guid = Spawn(p->GetMap(), h->def->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
+        g.guid = Spawn(p->GetMap(), h->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
         g.until = g_clock + 30000;
-        if (old)
-            Despawn(p->GetMap(), *old);   // DropGhost brings it back
         Ok(p, h->label + " stands here for 30 seconds.");
     }
 
@@ -968,6 +1015,7 @@ namespace
         plot.y = p->GetPositionY();
         plot.z = p->GetPositionZ();
         plot.o = p->GetOrientation();
+        plot.radius = g_conf.plotRadius;
         plot.bit = FreeBit(plot.map, plot.x, plot.y, 0);
         SaveCamp(plot);
         g_camps[plot.key] = plot;
@@ -996,44 +1044,31 @@ namespace
         SendNearby(p);
     }
 
-    void OpHouse(Player* p, std::string const& key)
+    // A bigger plot in one step, if the land around is free.
+    void OpExpand(Player* p)
     {
-        if (!g_conf.homes)
-            return Err(p, "Homes are switched off on this realm.");
         Camp* plot = PlotHere(p);
-        if (!plot || Throttled(p))
+        if (!plot)
             return;
-        House const* h = FindHouse(key);
-        if (!h)
-            return Err(p, "Unknown building.");
-        DropGhost(plot->account);
-        Prop* old = FindProp(*plot, plot->house);
-        if (old && old->entry == h->def->entry)
-            return Err(p, "That house already stands here.");
-        Prop prop = old ? *old : MakeHouseProp(p, *h);
-        if (!old && Dist2D(prop.x, prop.y, plot->x, plot->y) > RadiusOf(*plot))
-            return Err(p, "That would stand outside your plot. Step closer to its middle.");
-        if (!(old ? PayWith(p, g_conf.houseChangePrice, {}) : PayWith(p, g_conf.housePrice, g_conf.houseItems)))
+        uint32 const price = ExpandPriceOf(plot);
+        if (!price)
+            return Err(p, "Your plot is as big as this realm allows.");
+        float const grown = std::min(RadiusOf(*plot) + g_conf.plotStep, g_conf.plotMaxRadius);
+        for (auto const& [key, c] : g_camps)
+        {
+            if (key == plot->key || !Standing(c) || c.map != plot->map)
+                continue;
+            float const need = grown + RadiusOf(c) + g_conf.plotGap;
+            if (Dist2D(c.x, c.y, plot->x, plot->y) < need)
+                return Err(p, std::string(c.plot ? "Someone's plot" : "A camp") + " is in the way. There is no room to grow here.");
+        }
+        if (!Pay(p, price))
             return;
-        if (old)
-        {
-            Despawn(p->GetMap(), *old);
-            old->entry = h->def->entry;
-            old->live = Spawn(p->GetMap(), old->entry, old->x, old->y, old->z, old->o, 1u << plot->bit);
-            SaveProp(*plot, *old);
-            Ok(p, "Your new house stands where the old one was.");
-        }
-        else
-        {
-            prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << plot->bit);
-            plot->props.push_back(prop);
-            plot->house = prop.id;
-            SaveProp(*plot, prop);
-            SaveCamp(*plot);
-            Ok(p, "Your house stands. Welcome home! Move or turn it under Arrange.");
-        }
+        plot->radius = grown;
+        SaveCamp(*plot);
+        ResetPhases();
+        Ok(p, "Your plot now reaches " + std::to_string(uint32(grown)) + " yards from its middle.");
         SendState(p);
-        SendNearby(p);
     }
 
     // The kit is bought once; pitching it, or pitching it somewhere else, is free.
@@ -1126,18 +1161,27 @@ namespace
         if (!site || Throttled(p))
             return;
         PropDef const* def = FindDef(key);
-        if (!def)
+        House const* building = def ? nullptr : FindHouse(key);
+        if (!def && !building)
             return Err(p, "Unknown item.");
+        if (building && !site->plot)
+            return Err(p, "Buildings go on a plot, not into a camp.");
         if (MaxPropsOf(*site) && site->props.size() >= MaxPropsOf(*site))
-            return Err(p, site->plot ? "Your plot is full." : "Your camp is full.");
-        Prop prop = MakeProp(p, def, 0.0f);
+            return Err(p, site->plot ? "Your plot is full. Expand it under Home for more room." : "Your camp is full.");
+        Prop prop = def ? MakeProp(p, def, 0.0f) : MakeHouseProp(p, *building);
         if (Dist2D(prop.x, prop.y, site->x, site->y) > RadiusOf(*site))
-            return Err(p, "That would stand outside.");
-        if (!Pay(p, PropPrice(def)))
+            return Err(p, "That would stand outside. Step closer to the middle.");
+        if (!Pay(p, def ? PropPrice(def) : building->price))
             return;
+        DropGhost(site->account);
         prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << site->bit);
         site->props.push_back(prop);
         SaveProp(*site, prop);
+        if (building && building->home && !site->house)
+        {
+            site->house = prop.id;
+            SaveCamp(*site);
+        }
         Send(p, Join("SEL", prop.id));
         SendState(p);
         SendNearby(p);
@@ -1154,9 +1198,9 @@ namespace
         Prop* prop = FindProp(*site, ToUInt(a[1]));
         if (!prop)
             return Err(p, "That piece is gone.");
-        float const fwd = std::clamp(ToFloat(a[2]), -5.0f, 5.0f);
-        float const right = std::clamp(ToFloat(a[3]), -5.0f, 5.0f);
-        float const up = std::clamp(ToFloat(a[4]), -2.0f, 2.0f);
+        float const fwd = std::clamp(ToFloat(a[2]), -25.0f, 25.0f);
+        float const right = std::clamp(ToFloat(a[3]), -25.0f, 25.0f);
+        float const up = std::clamp(ToFloat(a[4]), -10.0f, 10.0f);
         float const turn = std::clamp(ToFloat(a[5]), -180.0f, 180.0f) * float(M_PI) / 180.0f;
         float const o = p->GetOrientation();
         float const nx = prop->x + std::cos(o) * fwd + std::cos(o - float(M_PI) / 2) * right;
@@ -1185,14 +1229,24 @@ namespace
         Camp* site = SiteHere(p);
         if (!site)
             return;
-        if (site->plot && id == site->house)
-            return Err(p, "The house stays; change it under Home.");
         for (auto it = site->props.begin(); it != site->props.end(); ++it)
             if (it->id == id)
             {
                 Despawn(p->GetMap(), *it);
                 site->props.erase(it);
                 DeleteProp(*site, id);
+                if (site->plot && id == site->house)
+                {
+                    // another dwelling on the plot takes over the name
+                    site->house = 0;
+                    for (Prop const& other : site->props)
+                        if (House const* h = FindHouseByEntry(other.entry); h && h->home)
+                        {
+                            site->house = other.id;
+                            break;
+                        }
+                    SaveCamp(*site);
+                }
                 SendState(p);
                 SendNearby(p);
                 return;
@@ -1257,7 +1311,7 @@ namespace
         if (op == "REMOVE" && a.size() > 1) return OpRemove(p, ToUInt(a[1]));
         if (op == "UPGRADE" || op == "BUYPLOT") return OpBuyPlot(p);
         if (op == "RELEASE" && a.size() > 1) return OpRelease(p, ToUInt(a[1]));
-        if (op == "HOUSE" && a.size() > 1) return OpHouse(p, a[1]);
+        if (op == "EXPAND")  return OpExpand(p);
         if (op == "SHOW" && a.size() > 1) return OpShow(p, a[1]);
         Err(p, "Unknown request.");
     }
@@ -1423,6 +1477,12 @@ namespace
         g_conf.housePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.Price", 2500000);
         g_conf.houseChangePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.ChangePrice", 500000);
         g_conf.houseTravelCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.House.TravelCooldown", 600);
+        g_conf.plotMaxRadius = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.MaxRadius", 150.0f), g_conf.plotRadius, 250.0f);
+        g_conf.plotStep = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.ExpandStep", 15.0f), 5.0f, 100.0f);
+        g_conf.plotGap = std::max(0.0f, sConfigMgr->GetOption<float>("HearthAndHome.Plot.Gap", 20.0f));
+        g_conf.expandPrice = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.ExpandPrice", 500000);
+        g_conf.plotMaxPropsCap = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPropsCap", 1000);
+        g_conf.structurePerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Building.PricePerYard", 20000);
         g_conf.maxPlots = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPerAccount", 3), 1, 50);
         g_conf.pitchCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.Camp.PitchCooldown", 60);
         g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "");
@@ -1481,6 +1541,9 @@ namespace
             "entry INT UNSIGNED NOT NULL, x FLOAT NOT NULL, y FLOAT NOT NULL, z FLOAT NOT NULL, o FLOAT NOT NULL, KEY plot (plot)) "
             "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home plot props'");
         Migrate();
+        if (QueryResult r = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'hh_plot' AND column_name = 'radius'"))
+            if (r->Fetch()[0].Get<uint64>() == 0)
+                CharacterDatabase.DirectExecute("ALTER TABLE hh_plot ADD COLUMN radius FLOAT NOT NULL DEFAULT 0");
 
         g_camps.clear();
         std::unordered_map<uint32, bool> kits;
@@ -1513,7 +1576,7 @@ namespace
                 c.key = c.account = account;
                 c.packed = true;
             }
-        if (QueryResult r = CharacterDatabase.Query("SELECT id, account, map, x, y, z, o, phase_bit, house_prop FROM hh_plot"))
+        if (QueryResult r = CharacterDatabase.Query("SELECT id, account, map, x, y, z, o, phase_bit, house_prop, radius FROM hh_plot"))
             do
             {
                 Field* f = r->Fetch();
@@ -1529,6 +1592,7 @@ namespace
                 c.o = f[6].Get<float>();
                 c.bit = f[7].Get<uint8>();
                 c.house = f[8].Get<uint32>();
+                c.radius = f[9].Get<float>();
                 g_nextPlotId = std::max(g_nextPlotId, c.plotId + 1);
                 g_camps[c.key] = c;
             } while (r->NextRow());

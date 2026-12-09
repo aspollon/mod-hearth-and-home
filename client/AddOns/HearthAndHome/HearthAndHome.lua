@@ -206,7 +206,7 @@ end
 -- ------------------------------------------------------------------ build panel
 
 local build = panels.build
-local ROWS, ROW_H = 10, 20
+local ROWS, ROW_H = 11, 20
 
 -- A turning 3D model; the server sends each model's size so it can be fitted.
 local FIT = 1.4
@@ -289,14 +289,50 @@ placeBtn:SetScript("OnClick", function()
     if HH.selectedKey then Request("PLACE", HH.selectedKey) end
 end)
 
+local showBtn = MakeButton(build, "Show it here", 170)
+showBtn:SetPoint("TOP", placeBtn, "BOTTOM", 0, -4)
+showBtn:SetScript("OnClick", function()
+    if HH.selectedKey then Request("SHOW", HH.selectedKey) end
+end)
+
+local buildingNote = MakeText(preview, "GameFontNormalSmall")
+buildingNote:SetPoint("CENTER")
+buildingNote:SetWidth(150)
+buildingNote:SetJustifyH("CENTER")
+buildingNote:SetText("Buildings have no preview here.\n\"Show it here\" puts it up on your plot for 30 seconds.")
+buildingNote:Hide()
+
 local buildHelp = MakeText(build, "GameFontDisableSmall")
-buildHelp:SetPoint("TOP", placeBtn, "BOTTOM", 0, -10)
+buildHelp:SetPoint("TOP", showBtn, "BOTTOM", 0, -8)
 buildHelp:SetWidth(170)
-buildHelp:SetText("Face where it should go. Fine-tune it afterwards under Arrange.")
+buildHelp:SetText("Face where it should go. Fine-tune it afterwards under Arrange. Buildings go on plots only.")
+
+-- categories: camp pieces first, then the buildings for plots
+local CATEGORY_ORDER = { "Camp", "Homes", "Towers & Walls", "Bridges", "Farm & Craft", "Halls & Temples", "Other buildings" }
+HH.category = "Camp"
+local catPrev = MakeButton(build, "<", 24)
+catPrev:SetPoint("TOPLEFT", 0, -4)
+local catNext = MakeButton(build, ">", 24)
+catNext:SetPoint("TOPLEFT", 136, -4)
+local catText = MakeText(build, "GameFontNormalSmall")
+catText:SetPoint("LEFT", catPrev, "RIGHT", 2, 0)
+catText:SetWidth(108)
+catText:SetJustifyH("CENTER")
+
+-- the people who built it: Human, Orc, Tauren ...
+HH.style = "All"
+local stylePrev = MakeButton(build, "<", 24)
+stylePrev:SetPoint("TOPLEFT", 0, -28)
+local styleNext = MakeButton(build, ">", 24)
+styleNext:SetPoint("TOPLEFT", 136, -28)
+local styleText = MakeText(build, "GameFontHighlightSmall")
+styleText:SetPoint("LEFT", stylePrev, "RIGHT", 2, 0)
+styleText:SetWidth(108)
+styleText:SetJustifyH("CENTER")
 
 local list = CreateFrame("ScrollFrame", "HearthAndHomeBuildScroll", build, "FauxScrollFrameTemplate")
-list:SetPoint("TOPLEFT", 0, -4)
-list:SetSize(160, ROWS * ROW_H)
+list:SetPoint("TOPLEFT", 0, -54)
+list:SetSize(160, (ROWS - 2) * ROW_H)
 local rows = {}
 
 local function ModelPath(path)
@@ -304,11 +340,39 @@ local function ModelPath(path)
     return (path:gsub("%.[mM][dD][xXlL]$", ".m2"))
 end
 
+local function Categories()
+    local present, out = {}, {}
+    for _, item in ipairs(HH.catalogue) do present[item.category or "Camp"] = true end
+    for _, c in ipairs(CATEGORY_ORDER) do if present[c] then out[#out + 1] = c end end
+    return out
+end
+
+local function Styles()
+    local present, out = {}, { "All" }
+    for _, item in ipairs(HH.catalogue) do
+        if (item.category or "Camp") == HH.category and item.style and item.style ~= "All" then present[item.style] = true end
+    end
+    local names = {}
+    for name in pairs(present) do if name ~= "Other" then names[#names + 1] = name end end
+    table.sort(names)
+    for _, n in ipairs(names) do out[#out + 1] = n end
+    if present.Other then out[#out + 1] = "Other" end
+    return out
+end
+
 local function UpdateBuild()
-    local items = HH.catalogue
-    FauxScrollFrame_Update(list, #items, ROWS, ROW_H)
+    local items = {}
+    local styleOk = false
+    for _, st in ipairs(Styles()) do if st == HH.style then styleOk = true end end
+    if not styleOk then HH.style = "All" end
+    for _, item in ipairs(HH.catalogue) do
+        if (item.category or "Camp") == HH.category and (HH.style == "All" or item.style == HH.style) then items[#items + 1] = item end
+    end
+    catText:SetText(HH.category)
+    styleText:SetText(HH.style == "All" and ("All peoples (" .. #items .. ")") or (HH.style .. " (" .. #items .. ")"))
+    FauxScrollFrame_Update(list, #items, ROWS - 2, ROW_H)
     local offset = FauxScrollFrame_GetOffset(list)
-    for i = 1, ROWS do
+    for i = 1, ROWS - 2 do
         local row, item = rows[i], items[i + offset]
         if item then
             row.text:SetText(item.label)
@@ -321,21 +385,59 @@ local function UpdateBuild()
     end
     local sel
     for _, item in ipairs(items) do if item.key == HH.selectedKey then sel = item end end
+    local wmo = sel and sel.model and sel.model:lower():find("%.wmo$")
+    showBtn:Disable()
     if sel then
         previewName:SetText(sel.label)
-        previewPrice:SetText(Money(sel.price))
-        preview:Show3D(sel.key, ModelPath(sel.model), sel.side, sel.centre)
+        previewPrice:SetText(Money(sel.price) .. (wmo and string.format("  -  %d yd across", sel.side or 0) or ""))
+        if wmo then
+            preview:Show3D(nil)
+            buildingNote:Show()
+            if (HH.home.herePlot or 0) > 0 then showBtn:Enable() end
+        else
+            preview:Show3D(sel.key, ModelPath(sel.model), sel.side, sel.centre)
+            buildingNote:Hide()
+        end
         placeBtn:Enable()
     else
         previewName:SetText("Pick something")
         previewPrice:SetText("")
-        preview:ClearModel()
-        preview.shown = nil
+        preview:Show3D(nil)
+        buildingNote:Hide()
         placeBtn:Disable()
     end
 end
 
-for i = 1, ROWS do
+local function StepCategory(delta)
+    local cats = Categories()
+    if #cats == 0 then return end
+    local at = 1
+    for i, c in ipairs(cats) do if c == HH.category then at = i end end
+    HH.category = cats[(at - 1 + delta) % #cats + 1]
+    HH.selectedKey = nil
+    FauxScrollFrame_SetOffset(list, 0)
+    local bar = _G[list:GetName() .. "ScrollBar"]
+    if bar then bar:SetValue(0) end
+    UpdateBuild()
+end
+catPrev:SetScript("OnClick", function() StepCategory(-1) end)
+catNext:SetScript("OnClick", function() StepCategory(1) end)
+
+local function StepStyle(delta)
+    local styles = Styles()
+    local at = 1
+    for i, st in ipairs(styles) do if st == HH.style then at = i end end
+    HH.style = styles[(at - 1 + delta) % #styles + 1]
+    HH.selectedKey = nil
+    FauxScrollFrame_SetOffset(list, 0)
+    local bar = _G[list:GetName() .. "ScrollBar"]
+    if bar then bar:SetValue(0) end
+    UpdateBuild()
+end
+stylePrev:SetScript("OnClick", function() StepStyle(-1) end)
+styleNext:SetScript("OnClick", function() StepStyle(1) end)
+
+for i = 1, ROWS - 2 do
     local row = CreateFrame("Button", nil, build)
     row:SetSize(160, ROW_H)
     row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(i - 1) * ROW_H)
@@ -432,14 +534,14 @@ PadButton("Away", 75, 0, function() Nudge(HH.step, 0, 0, 0) end)
 PadButton("Left", 0, -28, function() Nudge(0, -HH.step, 0, 0) end)
 PadButton("Right", 150, -28, function() Nudge(0, HH.step, 0, 0) end)
 PadButton("Closer", 75, -56, function() Nudge(-HH.step, 0, 0, 0) end)
-PadButton("Up", 250, 0, function() Nudge(0, 0, 0.1, 0) end, 50)
-PadButton("Down", 250, -28, function() Nudge(0, 0, -0.1, 0) end, 50)
+PadButton("Up", 250, 0, function() Nudge(0, 0, math.max(0.1, HH.step / 5), 0) end, 50)
+PadButton("Down", 250, -28, function() Nudge(0, 0, -math.max(0.1, HH.step / 5), 0) end, 50)
 PadButton("Turn <", 250, -56, function() Nudge(0, 0, 0, 15) end, 50)
 PadButton("Turn >", 305, -56, function() Nudge(0, 0, 0, -15) end, 50)
 
 local stepBtn = PadButton("Step 0.5", 0, -88, nil, 100)
 stepBtn:SetScript("OnClick", function(self)
-    local steps = { 0.25, 0.5, 1, 2 }
+    local steps = { 0.25, 0.5, 1, 2, 5, 10 }
     local nextStep = steps[1]
     for i, v in ipairs(steps) do if v == HH.step then nextStep = steps[i % #steps + 1] end end
     HH.step = nextStep
@@ -458,8 +560,8 @@ local refreshBtn = PadButton("Refresh", 210, -88, function() Request("NEAR") end
 -- ------------------------------------------------------------------ home panel
 
 local home = panels.home
-HH.houses, HH.materials, HH.home, HH.plots = {}, { plot = {}, house = {} }, { plots = 0, maxPlots = 0, herePlot = 0 }, {}
-local PROWS, HROWS = 4, 5
+HH.materials, HH.home, HH.plots = { plot = {} }, { plots = 0, maxPlots = 0, herePlot = 0 }, {}
+local PROWS = 4
 
 local homeStatus = MakeText(home, "GameFontHighlight")
 homeStatus:SetPoint("TOPLEFT", 4, -4)
@@ -491,38 +593,24 @@ for i = 1, PROWS do
 end
 
 local costText = MakeText(home, "GameFontHighlightSmall")
-costText:SetPoint("TOPLEFT", 4, -24 - PROWS * (ROW_H + 2) - 6)
+costText:SetPoint("TOPLEFT", 4, -24 - PROWS * (ROW_H + 2) - 10)
 costText:SetWidth(352)
 
 local upgradeBtn = MakeButton(home, "Buy a plot here", 170)
-upgradeBtn:SetPoint("TOPLEFT", costText, "BOTTOMLEFT", 0, -6)
+upgradeBtn:SetPoint("TOPLEFT", costText, "BOTTOMLEFT", 0, -8)
 
-local hlist = CreateFrame("ScrollFrame", "HearthAndHomeHouseScroll", home, "FauxScrollFrameTemplate")
-hlist:SetPoint("TOPLEFT", upgradeBtn, "BOTTOMLEFT", 0, -12)
-hlist:SetSize(160, HROWS * ROW_H)
-local hrows = {}
+local plotText = MakeText(home, "GameFontHighlightSmall")
+plotText:SetPoint("TOPLEFT", upgradeBtn, "BOTTOMLEFT", 0, -16)
+plotText:SetWidth(352)
 
-local housePreview = MakePreview(home, 120)
-housePreview:SetPoint("TOPLEFT", hlist, "TOPRIGHT", 30, 0)
-
-local wmoNote = MakeText(housePreview, "GameFontNormalSmall")
-wmoNote:SetPoint("CENTER")
-wmoNote:SetWidth(112)
-wmoNote:SetJustifyH("CENTER")
-wmoNote:SetText("No preview for buildings here.\nUse \"Show it here\".")
-
-local houseBtn = MakeButton(home, "Build this house", 150)
-houseBtn:SetPoint("TOPLEFT", hlist, "BOTTOMLEFT", 0, -8)
-
-local showBtn = MakeButton(home, "Show it here", 150)
-showBtn:SetPoint("LEFT", houseBtn, "RIGHT", 10, 0)
-showBtn:SetScript("OnClick", function()
-    if HH.selectedHouse then Request("SHOW", HH.selectedHouse) end
-end)
+local expandBtn = MakeButton(home, "Expand this plot", 170)
+expandBtn:SetPoint("TOPLEFT", plotText, "BOTTOMLEFT", 0, -8)
 
 local homeHelp = MakeText(home, "GameFontDisableSmall")
 homeHelp:SetPoint("BOTTOMLEFT", 4, 0)
 homeHelp:SetWidth(352)
+homeHelp:SetText("Build on a plot under Build: houses, towers, walls, gates, bridges, farms, halls - as many as the plot holds. "
+    .. "A bigger plot holds more. Walk around your land and turn it into a farmstead, a village or a fortress.")
 
 local function MaterialLines(kind)
     local lines = {}
@@ -534,17 +622,14 @@ local function MaterialLines(kind)
     return table.concat(lines, ", ")
 end
 
-local function SelectedHouse()
-    for _, h in ipairs(HH.houses) do if h.key == HH.selectedHouse then return h end end
-end
-
 local function UpdateHome()
     local h = HH.home
-    for _, b in ipairs({ upgradeBtn, houseBtn, showBtn }) do b:Disable() end
+    upgradeBtn:Disable()
+    expandBtn:Disable()
     if not h.enabled then
         homeStatus:SetText("|cffff6060Homes are switched off on this realm.|r")
         costText:SetText("")
-        homeHelp:SetText("")
+        plotText:SetText("")
         for _, r in ipairs(plotRows) do r:Hide() end
         return
     end
@@ -563,68 +648,24 @@ local function UpdateHome()
         end
     end
 
-    local onPlot = (h.herePlot or 0) > 0
-    if onPlot then
-        if h.houseKey then
-            costText:SetText("Your house: |cffffffff" .. (h.houseLabel or "?") .. "|r. Another house here costs " .. Money(h.changePrice) .. ".")
-        else
-            local mats = MaterialLines("house")
-            costText:SetText("Pick a house for this plot: " .. Money(h.housePrice) .. (mats ~= "" and (", " .. mats) or ""))
-        end
-    else
-        local mats = MaterialLines("plot")
-        costText:SetText("A plot costs " .. Money(h.plotPrice) .. (mats ~= "" and (", " .. mats) or "")
-            .. ". It is yours for good: build a house, rest anywhere on it like in an inn.")
-        if (h.plots or 0) < (h.maxPlots or 0) then upgradeBtn:Enable() end
-    end
+    local mats = MaterialLines("plot")
+    costText:SetText("A plot costs " .. Money(h.plotPrice) .. (mats ~= "" and (", " .. mats) or "")
+        .. ". It is yours for good, and you rest anywhere on it like in an inn.")
+    if (h.herePlot or 0) == 0 and (h.plots or 0) < (h.maxPlots or 0) then upgradeBtn:Enable() end
 
-    FauxScrollFrame_Update(hlist, #HH.houses, HROWS, ROW_H)
-    local offset = FauxScrollFrame_GetOffset(hlist)
-    for i = 1, HROWS do
-        local row, item = hrows[i], HH.houses[i + offset]
-        if item then
-            row.text:SetText(item.label)
-            row.key = item.key
-            if item.key == HH.selectedHouse then row:LockHighlight() else row:UnlockHighlight() end
-            row:Show()
+    if (h.herePlot or 0) > 0 then
+        local text = string.format("This plot: %d yards from its middle, %d / %d pieces.", h.radius or 0, h.props or 0, h.maxProps or 0)
+        if (h.expandPrice or 0) > 0 then
+            text = text .. string.format("\nExpand to %d yards for %s (if the land around is free).", h.nextRadius or 0, Money(h.expandPrice))
+            expandBtn:Enable()
         else
-            row:Hide()
+            text = text .. "\nIt is as big as this realm allows."
         end
-    end
-    local sel = SelectedHouse()
-    local wmo = sel and sel.model and sel.model:lower():find("%.wmo$")
-    if sel and not wmo then
-        housePreview:Show3D(sel.key, sel.model, sel.side, sel.centre)
-        wmoNote:Hide()
+        plotText:SetText(text)
     else
-        housePreview:Show3D(nil)
-        if sel then wmoNote:Show() else wmoNote:Hide() end
+        plotText:SetText("Stand on one of your plots to see and expand it.")
     end
-    if sel and onPlot then
-        showBtn:Enable()
-        if sel.key ~= h.houseKey then houseBtn:Enable() end
-    end
-    houseBtn:SetText(h.houseKey and "Change to this house" or "Build this house")
-    homeHelp:SetText(onPlot and "" or "Stand on one of your plots to build a house there.")
 end
-
-for i = 1, HROWS do
-    local row = CreateFrame("Button", nil, home)
-    row:SetSize(160, ROW_H)
-    row:SetPoint("TOPLEFT", hlist, "TOPLEFT", 0, -(i - 1) * ROW_H)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row.text = MakeText(row, "GameFontHighlightSmall")
-    row.text:SetPoint("LEFT", 4, 0)
-    row.text:SetWidth(156)
-    row:SetScript("OnClick", function(self)
-        HH.selectedHouse = self.key
-        UpdateHome()
-    end)
-    hrows[i] = row
-end
-hlist:SetScript("OnVerticalScroll", function(self, offset)
-    FauxScrollFrame_OnVerticalScroll(self, offset, ROW_H, UpdateHome)
-end)
 
 StaticPopupDialogs["HEARTHANDHOME_UPGRADE"] = {
     text = "%s",
@@ -632,29 +673,23 @@ StaticPopupDialogs["HEARTHANDHOME_UPGRADE"] = {
     OnAccept = function() Request("BUYPLOT") end,
     timeout = 0, whileDead = false, hideOnEscape = true,
 }
+StaticPopupDialogs["HEARTHANDHOME_EXPAND"] = {
+    text = "%s",
+    button1 = YES, button2 = NO,
+    OnAccept = function() Request("EXPAND") end,
+    timeout = 0, whileDead = false, hideOnEscape = true,
+}
 StaticPopupDialogs["HEARTHANDHOME_RELEASE"] = {
-    text = "Give up %s? The plot, its house and everything on it are gone for good, and nothing is refunded.",
+    text = "Give up %s? The plot and everything built on it are gone for good, and nothing is refunded.",
     button1 = YES, button2 = NO,
     OnAccept = function(self) Request("RELEASE", self.data) end,
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
-StaticPopupDialogs["HEARTHANDHOME_HOUSE"] = {
-    text = "%s",
-    button1 = YES, button2 = NO,
-    OnAccept = function(self) Request("HOUSE", self.data) end,
-    timeout = 0, whileDead = false, hideOnEscape = true,
-}
 upgradeBtn:SetScript("OnClick", function()
     StaticPopup_Show("HEARTHANDHOME_UPGRADE", "Buy the land you stand on as a plot for " .. Money(HH.home.plotPrice) .. "?")
 end)
-houseBtn:SetScript("OnClick", function()
-    local sel = SelectedHouse()
-    if not sel then return end
-    local text = HH.home.houseKey
-        and ("Replace your house with " .. sel.label .. " for " .. Money(HH.home.changePrice) .. "?")
-        or ("Build " .. sel.label .. " here for " .. Money(HH.home.housePrice) .. "?")
-    local dlg = StaticPopup_Show("HEARTHANDHOME_HOUSE", text)
-    if dlg then dlg.data = sel.key end
+expandBtn:SetScript("OnClick", function()
+    StaticPopup_Show("HEARTHANDHOME_EXPAND", string.format("Expand this plot to %d yards for %s?", HH.home.nextRadius or 0, Money(HH.home.expandPrice or 0)))
 end)
 
 -- ------------------------------------------------------------------ messages
@@ -681,11 +716,14 @@ end
 handlers.HS = function(a)
     local h = HH.home
     h.enabled, h.plots, h.maxPlots = a[2] == "1", tonumber(a[3]) or 0, tonumber(a[4]) or 0
-    h.plotPrice, h.housePrice, h.changePrice = tonumber(a[5]), tonumber(a[6]), tonumber(a[7])
+    h.plotPrice, h.expandPrice = tonumber(a[5]), tonumber(a[6]) or 0
     h.herePlot = tonumber(a[8]) or 0
     h.houseKey, h.houseLabel = a[9] ~= "" and a[9] or nil, a[10]
+    h.props, h.maxProps = tonumber(a[11]) or 0, tonumber(a[12]) or 0
+    h.radius, h.nextRadius, h.maxRadius = tonumber(a[13]) or 0, tonumber(a[14]) or 0, tonumber(a[15]) or 0
     HH.state.here = HH.state.campHere or h.herePlot > 0
     UpdateHome()
+    UpdateBuild()
 end
 handlers.HLB = function() HH.pendingPlots = {} end
 handlers.HL = function(a)
@@ -697,13 +735,7 @@ handlers.HLE = function()
     HH.plots, HH.pendingPlots = HH.pendingPlots or {}, nil
     UpdateHome()
 end
-handlers.HB = function() HH.pendingHouses, HH.pendingMats = {}, { plot = {}, house = {} } end
-handlers.HT = function(a)
-    if HH.pendingHouses then
-        HH.pendingHouses[#HH.pendingHouses + 1] = { key = a[2], label = a[3], model = a[4],
-            side = tonumber(a[5]) or 0, centre = tonumber(a[6]) or 0 }
-    end
-end
+handlers.HB = function() HH.pendingMats = { plot = {} } end
 handlers.HM = function(a)
     if HH.pendingMats and HH.pendingMats[a[2]] then
         local list = HH.pendingMats[a[2]]
@@ -711,9 +743,7 @@ handlers.HM = function(a)
     end
 end
 handlers.HE = function()
-    HH.houses, HH.materials = HH.pendingHouses or {}, HH.pendingMats or { plot = {}, house = {} }
-    HH.pendingHouses, HH.pendingMats = nil, nil
-    if not HH.selectedHouse and HH.houses[1] then HH.selectedHouse = HH.houses[1].key end
+    HH.materials, HH.pendingMats = HH.pendingMats or { plot = {} }, nil
     UpdateHome()
 end
 handlers.CK = function(a)
@@ -728,7 +758,8 @@ handlers.CB = function() HH.pending = {} end
 handlers.CT = function(a)
     if HH.pending then
         HH.pending[#HH.pending + 1] = { key = a[2], label = a[3], price = tonumber(a[4]), model = a[5],
-            side = tonumber(a[6]) or 0, centre = tonumber(a[7]) or 0 }
+            side = tonumber(a[6]) or 0, centre = tonumber(a[7]) or 0, category = (a[8] and a[8] ~= "") and a[8] or "Camp",
+            style = (a[9] and a[9] ~= "") and a[9] or "All" }
     end
 end
 handlers.CE = function()
