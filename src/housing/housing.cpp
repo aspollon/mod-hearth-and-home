@@ -1352,8 +1352,9 @@ namespace
         WorldPacket data(SMSG_HH_HOUSING_STATE, 80 + n * 44);
         data << uint8(1) << uint8(1) << uint8(1) << site.key << s_siteRevision[site.key] << uint16(site.items.size())
              << uint16(std::min<uint32>(site.maxProps, 0xFFFF));
-        data << (site.x - site.radius) << (site.y - site.radius) << (site.z - 40.0f)
-             << (site.x + site.radius) << (site.y + site.radius) << (site.z + 60.0f);
+        // the square inside the round site: what the editor's fence shows is buildable everywhere
+        float const half = site.radius * 0.7071f;
+        data << (site.x - half) << (site.y - half) << (site.z - 25.0f) << (site.x + half) << (site.y + half) << (site.z + 60.0f);
         data << n;
         for (uint16 i = 0; i < n; ++i)
         {
