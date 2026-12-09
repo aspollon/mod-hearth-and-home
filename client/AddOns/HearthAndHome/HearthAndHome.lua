@@ -125,14 +125,14 @@ local travelBtn = MakeButton(camp, "Travel to camp", 170)
 travelBtn:SetPoint("TOPLEFT", checkBtn, "BOTTOMLEFT", 0, -10)
 travelBtn:SetScript("OnClick", function() Request("TRAVEL") end)
 
-local breakBtn = MakeButton(camp, "Break camp", 170)
+local breakBtn = MakeButton(camp, "Pack up camp", 170)
 breakBtn:SetPoint("LEFT", travelBtn, "RIGHT", 10, 0)
 
 local help = MakeText(camp, "GameFontDisableSmall")
 help:SetPoint("TOPLEFT", travelBtn, "BOTTOMLEFT", 0, -18)
 help:SetWidth(352)
-help:SetText("Walk to a place you like in the open world, check the spot and pitch your camp there. "
-    .. "A new camp comes with a tent and a fire to cook on.\n\n"
+help:SetText("Your camp is a kit you buy once. Pitch it anywhere in the open world, pack it up when you move on "
+    .. "and pitch it again somewhere else - free, with everything you built in it. A new camp comes with a tent and a fire to cook on.\n\n"
     .. "Sitting by a fire in any camp rests you like an inn. Other players and their friends see your camp when they pass by.\n\n"
     .. "Not allowed: cities, towns, near quest givers, flight masters and other service NPCs, water, indoors.")
 
@@ -143,7 +143,7 @@ StaticPopupDialogs["HEARTHANDHOME_CLAIM"] = {
     timeout = 0, whileDead = false, hideOnEscape = true,
 }
 StaticPopupDialogs["HEARTHANDHOME_ABANDON"] = {
-    text = "Break camp? Everything you placed is lost and the gold is not refunded.",
+    text = "Pack up your camp? Everything stays in your kit for the next time you pitch it.",
     button1 = YES, button2 = NO,
     OnAccept = function() Request("ABANDON") end,
     timeout = 0, whileDead = true, hideOnEscape = true,
@@ -157,9 +157,14 @@ StaticPopupDialogs["HEARTHANDHOME_REMOVE"] = {
 
 pitchBtn:SetScript("OnClick", function()
     local s = HH.state
-    local text = s.hasCamp
-        and ("Move your camp and everything in it to this spot for " .. Money(s.movePrice) .. "?")
-        or ("Pitch your camp here for " .. Money(s.campPrice) .. "?")
+    local text
+    if not s.ownsKit then
+        text = "Buy a camp kit for " .. Money(s.campPrice) .. " and pitch it here?"
+    elseif s.hasCamp then
+        text = "Move your camp and everything in it to this spot?"
+    else
+        text = "Pitch your camp here?"
+    end
     StaticPopup_Show("HEARTHANDHOME_CLAIM", text)
 end)
 breakBtn:SetScript("OnClick", function() StaticPopup_Show("HEARTHANDHOME_ABANDON") end)
@@ -172,10 +177,11 @@ local function UpdateCamp()
         return
     end
     for _, b in ipairs({ checkBtn, pitchBtn }) do b:Enable() end
+    if (s.pitchWait or 0) > 0 and s.ownsKit then pitchBtn:Disable() end
     if s.hasCamp then
         local where = (s.zone and s.zone ~= "") and s.zone or "somewhere in the world"
         status:SetText(string.format("Your camp: |cffffffff%s|r\nPieces: %d / %d%s", where, s.props or 0, s.maxProps or 0,
-            s.here and "\n|cff60ff60You are in your camp.|r" or ""))
+            s.campHere and "\n|cff60ff60You are in your camp.|r" or ""))
         pitchBtn:SetText("Move camp here")
         travelBtn:Enable()
         breakBtn:Enable()
@@ -184,9 +190,14 @@ local function UpdateCamp()
         else
             travelBtn:SetText("Travel to camp")
         end
-    else
-        status:SetText("You have no camp yet.\nA camp costs " .. Money(s.campPrice) .. ".")
+    elseif s.ownsKit then
+        status:SetText(string.format("Your camp is packed (%d pieces).\nPitch it wherever you like, free of charge.", s.props or 0))
         pitchBtn:SetText("Pitch camp here")
+        travelBtn:Disable()
+        breakBtn:Disable()
+    else
+        status:SetText("You have no camp kit yet.\nIt costs " .. Money(s.campPrice) .. " once.")
+        pitchBtn:SetText("Buy kit, pitch here")
         travelBtn:Disable()
         breakBtn:Disable()
     end
@@ -374,7 +385,7 @@ local function UpdateArrange()
     if selected then
         selText:SetText("Selected: |cffffffff" .. selected.label .. "|r")
     elseif #items == 0 then
-        selText:SetText(HH.state.here and "Nothing placed yet." or "Stand in your camp to arrange it.")
+        selText:SetText(HH.state.here and "Nothing placed yet." or "Stand in your camp or on your plot to arrange it.")
     else
         selText:SetText("Pick a piece from the list (nearest first).")
     end
@@ -447,39 +458,64 @@ local refreshBtn = PadButton("Refresh", 210, -88, function() Request("NEAR") end
 -- ------------------------------------------------------------------ home panel
 
 local home = panels.home
-HH.houses, HH.materials, HH.home = {}, { plot = {}, house = {} }, { tier = 0 }
-local HROWS = 7
+HH.houses, HH.materials, HH.home, HH.plots = {}, { plot = {}, house = {} }, { plots = 0, maxPlots = 0, herePlot = 0 }, {}
+local PROWS, HROWS = 4, 5
 
 local homeStatus = MakeText(home, "GameFontHighlight")
 homeStatus:SetPoint("TOPLEFT", 4, -4)
 homeStatus:SetWidth(352)
 
+-- the own plots, each with Travel and Give up
+local plotRows = {}
+for i = 1, PROWS do
+    local row = CreateFrame("Frame", nil, home)
+    row:SetSize(352, ROW_H)
+    row:SetPoint("TOPLEFT", 4, -24 - (i - 1) * (ROW_H + 2))
+    row.text = MakeText(row, "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 0, 0)
+    row.text:SetWidth(220)
+    row.go = MakeButton(row, "Travel", 64)
+    row.go:SetHeight(ROW_H)
+    row.go:SetPoint("LEFT", 222, 0)
+    row.drop = MakeButton(row, "Give up", 64)
+    row.drop:SetHeight(ROW_H)
+    row.drop:SetPoint("LEFT", row.go, "RIGHT", 2, 0)
+    row.go:SetScript("OnClick", function(self) Request("TRAVEL", self:GetParent().plotId) end)
+    row.drop:SetScript("OnClick", function(self)
+        local r = self:GetParent()
+        local dlg = StaticPopup_Show("HEARTHANDHOME_RELEASE", r.label or "this plot")
+        if dlg then dlg.data = r.plotId end
+    end)
+    row:Hide()
+    plotRows[i] = row
+end
+
 local costText = MakeText(home, "GameFontHighlightSmall")
-costText:SetPoint("TOPLEFT", homeStatus, "BOTTOMLEFT", 0, -8)
+costText:SetPoint("TOPLEFT", 4, -24 - PROWS * (ROW_H + 2) - 6)
 costText:SetWidth(352)
 
-local upgradeBtn = MakeButton(home, "Buy this plot", 170)
-upgradeBtn:SetPoint("TOPLEFT", costText, "BOTTOMLEFT", 0, -8)
+local upgradeBtn = MakeButton(home, "Buy a plot here", 170)
+upgradeBtn:SetPoint("TOPLEFT", costText, "BOTTOMLEFT", 0, -6)
 
 local hlist = CreateFrame("ScrollFrame", "HearthAndHomeHouseScroll", home, "FauxScrollFrameTemplate")
 hlist:SetPoint("TOPLEFT", upgradeBtn, "BOTTOMLEFT", 0, -12)
 hlist:SetSize(160, HROWS * ROW_H)
 local hrows = {}
 
-local housePreview = MakePreview(home, 160)
-housePreview:SetPoint("TOPRIGHT", 0, -96)
+local housePreview = MakePreview(home, 120)
+housePreview:SetPoint("TOPLEFT", hlist, "TOPRIGHT", 30, 0)
 
 local wmoNote = MakeText(housePreview, "GameFontNormalSmall")
 wmoNote:SetPoint("CENTER")
-wmoNote:SetWidth(140)
+wmoNote:SetWidth(112)
 wmoNote:SetJustifyH("CENTER")
-wmoNote:SetText("Buildings have no preview here.\nPress \"Show it here\" to see it standing in your camp for 30 seconds.")
+wmoNote:SetText("No preview for buildings here.\nUse \"Show it here\".")
 
-local houseBtn = MakeButton(home, "Build this house", 160)
-houseBtn:SetPoint("TOP", housePreview, "BOTTOM", 0, -6)
+local houseBtn = MakeButton(home, "Build this house", 150)
+houseBtn:SetPoint("TOPLEFT", hlist, "BOTTOMLEFT", 0, -8)
 
-local showBtn = MakeButton(home, "Show it here", 160)
-showBtn:SetPoint("TOP", houseBtn, "BOTTOM", 0, -4)
+local showBtn = MakeButton(home, "Show it here", 150)
+showBtn:SetPoint("LEFT", houseBtn, "RIGHT", 10, 0)
 showBtn:SetScript("OnClick", function()
     if HH.selectedHouse then Request("SHOW", HH.selectedHouse) end
 end)
@@ -503,33 +539,44 @@ local function SelectedHouse()
 end
 
 local function UpdateHome()
-    local s, h = HH.state, HH.home
+    local h = HH.home
     for _, b in ipairs({ upgradeBtn, houseBtn, showBtn }) do b:Disable() end
     if not h.enabled then
         homeStatus:SetText("|cffff6060Homes are switched off on this realm.|r")
         costText:SetText("")
         homeHelp:SetText("")
+        for _, r in ipairs(plotRows) do r:Hide() end
         return
     end
-    if not s.hasCamp then
-        homeStatus:SetText("A home starts with a camp. Pitch one under Camp first.")
-        costText:SetText("")
-    elseif h.tier == 0 then
-        homeStatus:SetText("Turn your camp into your own |cffffffffplot|r: more room, more pieces, "
-            .. "and you rest anywhere on it like in an inn.")
-        local mats = MaterialLines("plot")
-        costText:SetText("Costs " .. Money(h.plotPrice) .. (mats ~= "" and ("\n" .. mats) or ""))
-        upgradeBtn:SetText("Buy this plot")
-        if s.here then upgradeBtn:Enable() end
-    elseif h.tier == 1 then
-        homeStatus:SetText("This land is yours. Pick a house and build it - it goes up right in front of you, door facing you.")
-        local mats = MaterialLines("house")
-        costText:SetText("A house costs " .. Money(h.housePrice) .. (mats ~= "" and ("\n" .. mats) or ""))
-    else
-        homeStatus:SetText("Your house: |cffffffff" .. (h.houseLabel or "?") .. "|r\nTravel home has a shorter cooldown.")
-        costText:SetText("Another house in the same spot costs " .. Money(h.changePrice) .. ".")
+    homeStatus:SetText(string.format("Your plots: %d / %d", h.plots or 0, h.maxPlots or 0))
+    for i, r in ipairs(plotRows) do
+        local plot = HH.plots[i]
+        if plot then
+            local zone = plot.zone ~= "" and plot.zone or "Somewhere"
+            r.label = zone .. (plot.house ~= "" and (" - " .. plot.house) or "")
+            r.text:SetText((plot.id == h.herePlot and "|cff60ff60" or "") .. r.label .. (plot.id == h.herePlot and "|r" or ""))
+            r.plotId = plot.id
+            if (HH.state.cooldown or 0) > 0 then r.go:Disable() else r.go:Enable() end
+            r:Show()
+        else
+            r:Hide()
+        end
     end
-    if h.tier == 0 then upgradeBtn:Show() else upgradeBtn:Hide() end
+
+    local onPlot = (h.herePlot or 0) > 0
+    if onPlot then
+        if h.houseKey then
+            costText:SetText("Your house: |cffffffff" .. (h.houseLabel or "?") .. "|r. Another house here costs " .. Money(h.changePrice) .. ".")
+        else
+            local mats = MaterialLines("house")
+            costText:SetText("Pick a house for this plot: " .. Money(h.housePrice) .. (mats ~= "" and (", " .. mats) or ""))
+        end
+    else
+        local mats = MaterialLines("plot")
+        costText:SetText("A plot costs " .. Money(h.plotPrice) .. (mats ~= "" and (", " .. mats) or "")
+            .. ". It is yours for good: build a house, rest anywhere on it like in an inn.")
+        if (h.plots or 0) < (h.maxPlots or 0) then upgradeBtn:Enable() end
+    end
 
     FauxScrollFrame_Update(hlist, #HH.houses, HROWS, ROW_H)
     local offset = FauxScrollFrame_GetOffset(hlist)
@@ -553,12 +600,12 @@ local function UpdateHome()
         housePreview:Show3D(nil)
         if sel then wmoNote:Show() else wmoNote:Hide() end
     end
-    if sel and h.tier >= 1 and s.here then
+    if sel and onPlot then
         showBtn:Enable()
         if sel.key ~= h.houseKey then houseBtn:Enable() end
     end
-    houseBtn:SetText(h.tier >= 2 and "Change to this house" or "Build this house")
-    homeHelp:SetText(s.hasCamp and not s.here and "Stand on your camp or plot to build." or "")
+    houseBtn:SetText(h.houseKey and "Change to this house" or "Build this house")
+    homeHelp:SetText(onPlot and "" or "Stand on one of your plots to build a house there.")
 end
 
 for i = 1, HROWS do
@@ -582,8 +629,14 @@ end)
 StaticPopupDialogs["HEARTHANDHOME_UPGRADE"] = {
     text = "%s",
     button1 = YES, button2 = NO,
-    OnAccept = function() Request("UPGRADE") end,
+    OnAccept = function() Request("BUYPLOT") end,
     timeout = 0, whileDead = false, hideOnEscape = true,
+}
+StaticPopupDialogs["HEARTHANDHOME_RELEASE"] = {
+    text = "Give up %s? The plot, its house and everything on it are gone for good, and nothing is refunded.",
+    button1 = YES, button2 = NO,
+    OnAccept = function(self) Request("RELEASE", self.data) end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
 }
 StaticPopupDialogs["HEARTHANDHOME_HOUSE"] = {
     text = "%s",
@@ -592,14 +645,14 @@ StaticPopupDialogs["HEARTHANDHOME_HOUSE"] = {
     timeout = 0, whileDead = false, hideOnEscape = true,
 }
 upgradeBtn:SetScript("OnClick", function()
-    StaticPopup_Show("HEARTHANDHOME_UPGRADE", "Buy your camp's ground as a plot for " .. Money(HH.home.plotPrice) .. " and the listed materials?")
+    StaticPopup_Show("HEARTHANDHOME_UPGRADE", "Buy the land you stand on as a plot for " .. Money(HH.home.plotPrice) .. "?")
 end)
 houseBtn:SetScript("OnClick", function()
     local sel = SelectedHouse()
     if not sel then return end
-    local text = HH.home.tier >= 2
+    local text = HH.home.houseKey
         and ("Replace your house with " .. sel.label .. " for " .. Money(HH.home.changePrice) .. "?")
-        or ("Build " .. sel.label .. " here for " .. Money(HH.home.housePrice) .. " and the listed materials?")
+        or ("Build " .. sel.label .. " here for " .. Money(HH.home.housePrice) .. "?")
     local dlg = StaticPopup_Show("HEARTHANDHOME_HOUSE", text)
     if dlg then dlg.data = sel.key end
 end)
@@ -618,21 +671,30 @@ handlers.HI = function(a) HH.available = a[2] == "1" end
 handlers.ST = function(a)
     local s = HH.state
     s.hasCamp = a[2] == "1"
-    s.campPrice, s.movePrice, s.maxProps = tonumber(a[3]), tonumber(a[4]), tonumber(a[5])
-    if s.hasCamp then
-        s.props, s.here, s.cooldown, s.zone = tonumber(a[6]), a[7] == "1", tonumber(a[8]), a[9]
-    else
-        s.props, s.here, s.cooldown, s.zone = 0, false, 0, nil
-        HH.home.tier, HH.home.houseKey, HH.home.houseLabel = 0, nil, nil
-    end
+    s.campPrice, s.maxProps = tonumber(a[3]), tonumber(a[5])
+    s.props, s.campHere, s.cooldown, s.zone = tonumber(a[6]) or 0, a[7] == "1", tonumber(a[8]) or 0, a[9]
+    s.ownsKit, s.packed, s.pitchWait = a[10] == "1", a[11] == "1", tonumber(a[12]) or 0
+    s.here = s.campHere or (HH.home.herePlot or 0) > 0
     UpdateCamp()
     UpdateHome()
 end
 handlers.HS = function(a)
     local h = HH.home
-    h.enabled, h.tier = a[2] == "1", tonumber(a[3]) or 0
-    h.plotPrice, h.housePrice, h.changePrice = tonumber(a[4]), tonumber(a[5]), tonumber(a[6])
-    h.houseKey, h.houseLabel = a[7] ~= "" and a[7] or nil, a[8]
+    h.enabled, h.plots, h.maxPlots = a[2] == "1", tonumber(a[3]) or 0, tonumber(a[4]) or 0
+    h.plotPrice, h.housePrice, h.changePrice = tonumber(a[5]), tonumber(a[6]), tonumber(a[7])
+    h.herePlot = tonumber(a[8]) or 0
+    h.houseKey, h.houseLabel = a[9] ~= "" and a[9] or nil, a[10]
+    HH.state.here = HH.state.campHere or h.herePlot > 0
+    UpdateHome()
+end
+handlers.HLB = function() HH.pendingPlots = {} end
+handlers.HL = function(a)
+    if HH.pendingPlots then
+        HH.pendingPlots[#HH.pendingPlots + 1] = { id = tonumber(a[2]), zone = a[3] or "", house = a[4] or "" }
+    end
+end
+handlers.HLE = function()
+    HH.plots, HH.pendingPlots = HH.pendingPlots or {}, nil
     UpdateHome()
 end
 handlers.HB = function() HH.pendingHouses, HH.pendingMats = {}, { plot = {}, house = {} } end
@@ -656,7 +718,8 @@ handlers.HE = function()
 end
 handlers.CK = function(a)
     if a[2] == "1" then
-        spot:SetText("|cff60ff60Good spot.|r " .. (HH.state.hasCamp and "Moving here costs " or "A camp here costs ") .. Money(a[3]) .. ".")
+        local price = tonumber(a[3]) or 0
+        spot:SetText("|cff60ff60Good spot.|r" .. (price > 0 and (" A camp kit costs " .. Money(price) .. ".") or " Pitching here is free."))
     else
         spot:SetText("|cffff6060" .. (a[4] or "Not here.") .. "|r")
     end

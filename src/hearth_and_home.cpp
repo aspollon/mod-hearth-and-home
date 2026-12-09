@@ -68,6 +68,8 @@ namespace
         uint32 housePrice = 2500000;
         uint32 houseChangePrice = 500000;
         uint32 houseTravelCooldown = 600;
+        uint32 maxPlots = 3;
+        uint32 pitchCooldown = 60;
         std::vector<std::pair<uint32, uint32>> plotItems, houseItems;   // item entry, count
     } g_conf;
 
@@ -179,16 +181,21 @@ namespace
         ObjectGuid live;
     };
 
+    // A site is a camp (one per account, packed and pitched at will) or a bought plot (several per account).
     struct Camp
     {
+        uint32 key = 0;        // the account for a camp, PLOT_KEY + id for a plot
         uint32 account = 0;
+        bool plot = false;
+        uint32 plotId = 0;
+        bool packed = false;   // a packed camp keeps its layout but stands nowhere
         uint32 map = 0;
         float x = 0, y = 0, z = 0, o = 0;
         uint8 bit = 0;
-        uint8 tier = 0;        // 0 camp, 1 plot, 2 house
-        uint32 house = 0;      // prop id of the house, 0 without
+        uint32 house = 0;      // plots: prop id of the house, 0 without
         std::vector<Prop> props;
     };
+    constexpr uint32 PLOT_KEY = 0x80000000u;
 
     struct PlayerState
     {
@@ -199,19 +206,14 @@ namespace
     };
 
     // World-thread data: touched only from WorldScript::OnUpdate and login/startup.
-    std::unordered_map<uint32, Camp> g_camps;
+    std::unordered_map<uint32, Camp> g_camps;            // site key -> site
     std::unordered_map<uint32, uint32> g_travelReady;   // account -> unix time
+    std::unordered_map<uint32, uint32> g_pitchReady;    // account -> unix time
+    uint32 g_nextPlotId = 1;
     std::unordered_map<uint32, uint32> g_propReady;     // account -> ms clock
     uint32 g_nextPropId = 1;
     std::string g_plotItemsText, g_houseItemsText;   // parsed once the item templates are loaded
 
-    struct Ghost
-    {
-        uint32 map = 0;
-        ObjectGuid guid;
-        uint32 until = 0;   // g_clock
-    };
-    std::unordered_map<uint32, Ghost> g_ghosts;   // account -> a house shown for a moment
     uint32 g_clock = 0;
     uint32 g_tick = 0;
 
@@ -340,9 +342,9 @@ namespace
         return true;
     }
 
-    float RadiusOf(Camp const& c) { return c.tier ? std::max(g_conf.plotRadius, g_conf.radius) : g_conf.radius; }
-    float ViewOf(Camp const& c) { return c.tier ? std::max(g_conf.plotView, RadiusOf(c) + 5.0f) : g_conf.viewDist; }
-    uint32 MaxPropsOf(Camp const& c) { return c.tier ? std::max(g_conf.plotMaxProps, g_conf.maxProps) : g_conf.maxProps; }
+    float RadiusOf(Camp const& c) { return c.plot ? std::max(g_conf.plotRadius, g_conf.radius) : g_conf.radius; }
+    float ViewOf(Camp const& c) { return c.plot ? std::max(g_conf.plotView, RadiusOf(c) + 5.0f) : g_conf.viewDist; }
+    uint32 MaxPropsOf(Camp const& c) { return c.plot ? std::max(g_conf.plotMaxProps, g_conf.maxProps) : g_conf.maxProps; }
 
     House const* FindHouse(std::string const& key)
     {
@@ -534,10 +536,12 @@ namespace
         return sMapMgr->FindBaseNonInstanceMap(camp.map);
     }
 
+    bool Standing(Camp const& c) { return !c.packed; }
+
     // A grid unload deletes our objects (they have no world DB row), so check before trusting `live`.
     void Materialise(Camp& camp, Map* map)
     {
-        if (!map)
+        if (!map || camp.packed)
             return;
         for (Prop& prop : camp.props)
         {
@@ -547,29 +551,65 @@ namespace
         }
     }
 
-    void SaveProp(uint32 account, Prop const& prop)
+    void SaveProp(Camp const& site, Prop const& prop)
     {
-        CharacterDatabase.Execute("REPLACE INTO hh_camp_prop (id, account, entry, x, y, z, o) VALUES ({}, {}, {}, {}, {}, {}, {})",
-            prop.id, account, prop.entry, prop.x, prop.y, prop.z, prop.o);
+        if (site.plot)
+            CharacterDatabase.Execute("REPLACE INTO hh_plot_prop (id, plot, entry, x, y, z, o) VALUES ({}, {}, {}, {}, {}, {}, {})",
+                prop.id, site.plotId, prop.entry, prop.x, prop.y, prop.z, prop.o);
+        else
+            CharacterDatabase.Execute("REPLACE INTO hh_camp_prop (id, account, entry, x, y, z, o) VALUES ({}, {}, {}, {}, {}, {}, {})",
+                prop.id, site.account, prop.entry, prop.x, prop.y, prop.z, prop.o);
     }
 
-    void SaveCamp(Camp const& camp)
+    void DeleteProp(Camp const& site, uint32 id)
     {
+        CharacterDatabase.Execute(site.plot ? "DELETE FROM hh_plot_prop WHERE id = {}" : "DELETE FROM hh_camp_prop WHERE id = {}", id);
+    }
+
+    void SaveCamp(Camp const& c)
+    {
+        if (c.plot)
+        {
+            CharacterDatabase.Execute("REPLACE INTO hh_plot (id, account, map, x, y, z, o, phase_bit, house_prop) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {})",
+                c.plotId, c.account, c.map, c.x, c.y, c.z, c.o, c.bit, c.house);
+            return;
+        }
         CharacterDatabase.Execute("REPLACE INTO hh_camp (account, map, x, y, z, o, phase_bit) VALUES ({}, {}, {}, {}, {}, {}, {})",
-            camp.account, camp.map, camp.x, camp.y, camp.z, camp.o, camp.bit);
-        if (camp.tier)
-            CharacterDatabase.Execute("REPLACE INTO hh_home (account, tier, house_prop) VALUES ({}, {}, {})", camp.account, camp.tier, camp.house);
-        else
-            CharacterDatabase.Execute("DELETE FROM hh_home WHERE account = {}", camp.account);
+            c.account, c.map, c.x, c.y, c.z, c.o, c.bit);
+        CharacterDatabase.Execute("REPLACE INTO hh_kit (account, packed) VALUES ({}, {})", c.account, c.packed ? 1 : 0);
+    }
+
+    Camp* OwnCamp(uint32 account)
+    {
+        auto it = g_camps.find(account);
+        return it == g_camps.end() ? nullptr : &it->second;
+    }
+
+    std::vector<Camp*> OwnPlots(uint32 account)
+    {
+        std::vector<Camp*> list;
+        for (auto& [key, c] : g_camps)
+            if (c.plot && c.account == account)
+                list.push_back(&c);
+        std::sort(list.begin(), list.end(), [](Camp const* a, Camp const* b) { return a->plotId < b->plotId; });
+        return list;
+    }
+
+    std::string ZoneOf(Camp const& c)
+    {
+        if (Map* m = CampMap(c))
+            if (AreaTableEntry const* a = sAreaTableStore.LookupEntry(m->GetZoneId(PHASEMASK_NORMAL, c.x, c.y, c.z)))
+                return a->area_name[0] ? a->area_name[0] : "";
+        return "";
     }
 
     // ---------------------------------------------------------------- rules
 
-    uint8 FreeBit(uint32 mapId, float x, float y, uint32 ignoreAccount)
+    uint8 FreeBit(uint32 mapId, float x, float y, uint32 ignoreKey)
     {
         uint32 used = 0;
-        for (auto const& [acc, c] : g_camps)
-            if (acc != ignoreAccount && c.map == mapId && Dist2D(c.x, c.y, x, y) < PHASE_REUSE_RADIUS)
+        for (auto const& [key, c] : g_camps)
+            if (key != ignoreKey && Standing(c) && c.map == mapId && Dist2D(c.x, c.y, x, y) < PHASE_REUSE_RADIUS)
                 used |= 1u << c.bit;
         for (uint8 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
             if (!(used & (1u << bit)))
@@ -590,8 +630,8 @@ namespace
         float _range;
     };
 
-    // Returns an empty string when the player may pitch a camp right here.
-    std::string SiteBlocker(Player* p, uint32 ignoreAccount)
+    // Returns an empty string when a camp (or, with forPlot, a plot) may go down right here.
+    std::string SiteBlocker(Player* p, uint32 ignoreKey, bool forPlot)
     {
         Map* map = p->GetMap();
         if (!map || map->Instanceable() || p->InBattleground() || p->InArena())
@@ -607,7 +647,7 @@ namespace
         if (p->GetTransport())
             return "Not aboard a ship or a zeppelin.";
         if (!p->IsOutdoors())
-            return "Camps go under open sky.";
+            return "Only under open sky.";
 
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(p->GetAreaId());
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(p->GetZoneId());
@@ -621,15 +661,13 @@ namespace
         if (ground <= INVALID_HEIGHT || std::fabs(p->GetPositionZ() - ground) > 3.0f)
             return "Stand on solid ground.";
 
-        auto own = g_camps.find(ignoreAccount);
-        uint8 const tier = own != g_camps.end() ? own->second.tier : 0;
-        for (auto const& [acc, c] : g_camps)
+        for (auto const& [key, c] : g_camps)
         {
-            if (acc == ignoreAccount || c.map != map->GetId())
+            if (key == ignoreKey || !Standing(c) || c.map != map->GetId())
                 continue;
-            float const need = (tier || c.tier) ? g_conf.plotMinDist : g_conf.minDist;
+            float const need = (forPlot || c.plot) ? g_conf.plotMinDist : g_conf.minDist;
             if (Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY()) < need)
-                return c.tier ? "Too close to someone's home." : "Too close to another camp.";
+                return c.plot ? "Too close to someone's home." : "Too close to another camp.";
         }
 
         if (g_conf.npcDist > 0.0f)
@@ -642,8 +680,8 @@ namespace
                 return "Too close to " + found.front()->GetName() + ". Leave room for the locals.";
         }
 
-        if (!FreeBit(map->GetId(), p->GetPositionX(), p->GetPositionY(), ignoreAccount))
-            return "Too many camps in this area.";
+        if (!FreeBit(map->GetId(), p->GetPositionX(), p->GetPositionY(), ignoreKey))
+            return "Too many camps and homes in this area.";
         return "";
     }
 
@@ -659,34 +697,66 @@ namespace
         return "";
     }
 
+    // The player's own standing site under their feet, if any (no message).
+    Camp* SiteAt(Player* p)
+    {
+        uint32 const account = p->GetSession()->GetAccountId();
+        Camp* best = nullptr;
+        float bestDist = 1e9f;
+        for (auto& [key, c] : g_camps)
+        {
+            if (c.account != account || !Standing(c) || c.map != p->GetMapId())
+                continue;
+            float const d = Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY());
+            if (d <= RadiusOf(c) && d < bestDist)
+            {
+                best = &c;
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
     // ---------------------------------------------------------------- replies
 
     void SendState(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
-        auto it = g_camps.find(account);
-        if (it == g_camps.end())
-        {
-            Send(p, Join("ST", 0, g_conf.campPrice, g_conf.movePrice, g_conf.maxProps));
-            return;
-        }
-        Camp const& c = it->second;
-        bool const here = p->GetMapId() == c.map && Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY()) <= RadiusOf(c);
-        std::string zone;
-        if (Map* m = CampMap(c))
-            if (AreaTableEntry const* a = sAreaTableStore.LookupEntry(m->GetZoneId(PHASEMASK_NORMAL, c.x, c.y, c.z)))
-                zone = a->area_name[0] ? a->area_name[0] : "";
         uint32 const now = uint32(GameTime::GetGameTime().count());
         uint32 const ready = g_travelReady.count(account) ? g_travelReady[account] : 0;
-        Send(p, Join("ST", 1, g_conf.campPrice, g_conf.movePrice, MaxPropsOf(c), uint32(c.props.size()), here ? 1 : 0,
-            ready > now ? ready - now : 0, Clean(zone, 60)));
+        uint32 const wait = ready > now ? ready - now : 0;
+        Camp* here = SiteAt(p);
+        Camp* camp = OwnCamp(account);
+        uint32 const pitchReady = g_pitchReady.count(account) ? g_pitchReady[account] : 0;
+        // ST: pitched, kit price, move price (0), max props, props, here, travel wait, zone, owns kit, packed, pitch wait
+        if (!camp || camp->packed)
+            Send(p, Join("ST", 0, camp ? 0 : g_conf.campPrice, 0, g_conf.maxProps, camp ? uint32(camp->props.size()) : 0, 0, wait, "",
+                camp ? 1 : 0, camp ? 1 : 0, pitchReady > now ? pitchReady - now : 0));
+        else
+            Send(p, Join("ST", 1, 0, 0, MaxPropsOf(*camp), uint32(camp->props.size()), here == camp ? 1 : 0, wait, Clean(ZoneOf(*camp), 60),
+                1, 0, pitchReady > now ? pitchReady - now : 0));
+
+        // HS: homes on, plots owned, max plots, plot price, house price, change price, plot here (id or 0), its house key, label, props, max
         uint32 houseEntry = 0;
-        for (Prop const& prop : c.props)
-            if (prop.id == c.house)
-                houseEntry = prop.entry;
+        if (here && here->plot)
+            for (Prop const& prop : here->props)
+                if (prop.id == here->house)
+                    houseEntry = prop.entry;
         House const* h = FindHouseByEntry(houseEntry);
-        Send(p, Join("HS", g_conf.homes ? 1 : 0, uint32(c.tier), g_conf.plotPrice, g_conf.housePrice, g_conf.houseChangePrice,
-            h ? h->def->key : "", Clean(h ? h->label : "", 80)));
+        std::vector<Camp*> plots = OwnPlots(account);
+        Send(p, Join("HS", g_conf.homes ? 1 : 0, uint32(plots.size()), g_conf.maxPlots, g_conf.plotPrice, g_conf.housePrice, g_conf.houseChangePrice,
+            here && here->plot ? here->plotId : 0, h ? h->def->key : "", Clean(h ? h->label : "", 80),
+            here ? uint32(here->props.size()) : 0, here ? MaxPropsOf(*here) : 0));
+        Send(p, "HLB");
+        for (Camp* c : plots)
+        {
+            House const* ch = nullptr;
+            for (Prop const& prop : c->props)
+                if (prop.id == c->house)
+                    ch = FindHouseByEntry(prop.entry);
+            Send(p, Join("HL", c->plotId, Clean(ZoneOf(*c), 60), Clean(ch ? ch->label : "", 80)));
+        }
+        Send(p, "HLE");
     }
 
     // Homes: the buildings and what each step costs, sent once with HELLO.
@@ -715,15 +785,14 @@ namespace
         Send(p, "CE");
     }
 
-    // Own props near the player, nearest first.
+    // Props of the own camp or plot the player stands in, nearest first.
     void SendNearby(Player* p)
     {
         Send(p, "PB");
-        auto it = g_camps.find(p->GetSession()->GetAccountId());
-        if (it != g_camps.end() && it->second.map == p->GetMapId())
+        if (Camp* site = SiteAt(p))
         {
             std::vector<std::pair<float, Prop const*>> list;
-            for (Prop const& prop : it->second.props)
+            for (Prop const& prop : site->props)
                 list.emplace_back(p->GetExactDist(prop.x, prop.y, prop.z), &prop);
             std::sort(list.begin(), list.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
             uint32 n = 0;
@@ -745,9 +814,8 @@ namespace
     void OpCheck(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
-        bool const has = g_camps.count(account) != 0;
-        std::string const why = SiteBlocker(p, account);
-        Send(p, Join("CK", why.empty() ? 1 : 0, has ? g_conf.movePrice : g_conf.campPrice, Clean(why, 150)));
+        std::string const why = SiteBlocker(p, account, false);
+        Send(p, Join("CK", why.empty() ? 1 : 0, OwnCamp(account) ? 0 : g_conf.campPrice, Clean(why, 150)));
     }
 
     Prop MakeProp(Player* p, PropDef const* def, float extraAngle)
@@ -766,9 +834,40 @@ namespace
 
     void ResetPhases();
 
-    Prop* FindProp(Camp& camp, uint32 id);
-    bool Throttled(Player* p);
-    Camp* CampHere(Player* p);
+    Prop* FindProp(Camp& camp, uint32 id)
+    {
+        for (Prop& prop : camp.props)
+            if (prop.id == id)
+                return &prop;
+        return nullptr;
+    }
+
+    bool Throttled(Player* p)
+    {
+        uint32& ready = g_propReady[p->GetSession()->GetAccountId()];
+        if (ready > g_clock)
+            return true;
+        ready = g_clock + PROP_COOLDOWN_MS;
+        return false;
+    }
+
+    // The own camp or plot the player stands in, with a message when there is none.
+    Camp* SiteHere(Player* p)
+    {
+        if (Camp* site = SiteAt(p))
+            return site;
+        Err(p, "Stand inside your camp or on one of your plots to build.");
+        return nullptr;
+    }
+
+    Camp* PlotHere(Player* p)
+    {
+        Camp* site = SiteAt(p);
+        if (site && site->plot)
+            return site;
+        Err(p, "Stand on one of your plots.");
+        return nullptr;
+    }
 
     // A house goes down far enough ahead that its walls do not swallow the player.
     Prop MakeHouseProp(Player* p, House const& h)
@@ -786,6 +885,15 @@ namespace
         return prop;
     }
 
+    struct Ghost
+    {
+        uint32 map = 0;
+        ObjectGuid guid;
+        uint32 until = 0;   // g_clock
+        uint32 site = 0;    // its house steps aside meanwhile
+    };
+    std::unordered_map<uint32, Ghost> g_ghosts;   // account -> a house shown for a moment
+
     void DropGhost(uint32 account)
     {
         auto it = g_ghosts.find(account);
@@ -797,38 +905,32 @@ namespace
                 go->SetRespawnTime(0);
                 go->Delete();
             }
+        uint32 const site = it->second.site;
         g_ghosts.erase(it);
+        auto c = g_camps.find(site);
+        if (c != g_camps.end())
+            Materialise(c->second, CampMap(c->second));
     }
 
-    // The client cannot draw a building in a model frame, so it stands in the camp for half a minute.
+    // The client cannot draw a building in a model frame, so it stands on the plot for half a minute.
     void OpShow(Player* p, std::string const& key)
     {
-        Camp* camp = CampHere(p);
-        if (!camp || Throttled(p))
+        Camp* plot = PlotHere(p);
+        if (!plot || Throttled(p))
             return;
-        if (camp->tier < 1)
-            return Err(p, "Buy a plot first.");
         House const* h = FindHouse(key);
         if (!h)
             return Err(p, "Unknown building.");
-        DropGhost(camp->account);
-        Prop const* old = FindProp(*camp, camp->house);
-        Prop spot = MakeHouseProp(p, *h);
-        if (old)
-        {
-            // the old house steps aside for the look
-            spot.x = old->x;
-            spot.y = old->y;
-            spot.z = old->z;
-            spot.o = old->o;
-        }
-        Ghost& g = g_ghosts[camp->account];
+        DropGhost(plot->account);
+        Prop* old = FindProp(*plot, plot->house);
+        Prop spot = old ? *old : MakeHouseProp(p, *h);
+        Ghost& g = g_ghosts[plot->account];
         g.map = p->GetMapId();
-        g.guid = Spawn(p->GetMap(), h->def->entry, spot.x, spot.y, spot.z, spot.o, 1u << camp->bit);
+        g.site = plot->key;
+        g.guid = Spawn(p->GetMap(), h->def->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
         g.until = g_clock + 30000;
         if (old)
-            if (Prop* live = FindProp(*camp, camp->house))
-                Despawn(p->GetMap(), *live);   // Materialise brings it back when the look is over
+            Despawn(p->GetMap(), *old);   // DropGhost brings it back
         Ok(p, h->label + " stands here for 30 seconds.");
     }
 
@@ -839,53 +941,77 @@ namespace
             if (g.until <= g_clock)
                 done.push_back(acc);
         for (uint32 acc : done)
-        {
             DropGhost(acc);
-            auto it = g_camps.find(acc);
-            if (it != g_camps.end())
-                Materialise(it->second, CampMap(it->second));
-        }
     }
 
-    void OpUpgrade(Player* p)
+    // A new plot right where the player stands; the camp is not touched.
+    void OpBuyPlot(Player* p)
     {
         if (!g_conf.homes)
             return Err(p, "Homes are switched off on this realm.");
-        Camp* camp = CampHere(p);
-        if (!camp)
-            return;
-        if (camp->tier >= 1)
-            return Err(p, "This already is your plot.");
-        for (auto const& [acc, c] : g_camps)
-            if (acc != camp->account && c.map == camp->map && Dist2D(c.x, c.y, camp->x, camp->y) < g_conf.plotMinDist)
-                return Err(p, "Another camp is too close for a plot. Move your camp somewhere quieter first.");
+        uint32 const account = p->GetSession()->GetAccountId();
+        if (OwnPlots(account).size() >= g_conf.maxPlots)
+            return Err(p, "You own " + std::to_string(g_conf.maxPlots) + " plots already, as many as this realm allows.");
+        Camp* camp = OwnCamp(account);
+        std::string const why = SiteBlocker(p, camp && !camp->packed ? camp->key : 0, true);
+        if (!why.empty())
+            return Err(p, why);
         if (!PayWith(p, g_conf.plotPrice, g_conf.plotItems))
             return;
-        camp->tier = 1;
-        SaveCamp(*camp);
+        Camp plot;
+        plot.plot = true;
+        plot.plotId = g_nextPlotId++;
+        plot.key = PLOT_KEY + plot.plotId;
+        plot.account = account;
+        plot.map = p->GetMapId();
+        plot.x = p->GetPositionX();
+        plot.y = p->GetPositionY();
+        plot.z = p->GetPositionZ();
+        plot.o = p->GetOrientation();
+        plot.bit = FreeBit(plot.map, plot.x, plot.y, 0);
+        SaveCamp(plot);
+        g_camps[plot.key] = plot;
         ResetPhases();
         Ok(p, "You stake out your plot. The land is yours now; build a house on it under Home.");
         SendState(p);
+        SendNearby(p);
+    }
+
+    void OpRelease(Player* p, uint32 plotId)
+    {
+        uint32 const account = p->GetSession()->GetAccountId();
+        auto it = g_camps.find(PLOT_KEY + plotId);
+        if (it == g_camps.end() || it->second.account != account)
+            return Err(p, "That plot is not yours.");
+        DropGhost(account);
+        Map* map = CampMap(it->second);
+        for (Prop& prop : it->second.props)
+            Despawn(map, prop);
+        g_camps.erase(it);
+        CharacterDatabase.Execute("DELETE FROM hh_plot_prop WHERE plot = {}", plotId);
+        CharacterDatabase.Execute("DELETE FROM hh_plot WHERE id = {}", plotId);
+        ResetPhases();
+        Ok(p, "You give up the plot. The land is free again.");
+        SendState(p);
+        SendNearby(p);
     }
 
     void OpHouse(Player* p, std::string const& key)
     {
         if (!g_conf.homes)
             return Err(p, "Homes are switched off on this realm.");
-        Camp* camp = CampHere(p);
-        if (!camp || Throttled(p))
+        Camp* plot = PlotHere(p);
+        if (!plot || Throttled(p))
             return;
-        if (camp->tier < 1)
-            return Err(p, "Buy a plot first.");
         House const* h = FindHouse(key);
         if (!h)
             return Err(p, "Unknown building.");
-        DropGhost(camp->account);
-        Prop* old = FindProp(*camp, camp->house);
+        DropGhost(plot->account);
+        Prop* old = FindProp(*plot, plot->house);
         if (old && old->entry == h->def->entry)
             return Err(p, "That house already stands here.");
         Prop prop = old ? *old : MakeHouseProp(p, *h);
-        if (!old && Dist2D(prop.x, prop.y, camp->x, camp->y) > RadiusOf(*camp))
+        if (!old && Dist2D(prop.x, prop.y, plot->x, plot->y) > RadiusOf(*plot))
             return Err(p, "That would stand outside your plot. Step closer to its middle.");
         if (!(old ? PayWith(p, g_conf.houseChangePrice, {}) : PayWith(p, g_conf.housePrice, g_conf.houseItems)))
             return;
@@ -893,42 +1019,49 @@ namespace
         {
             Despawn(p->GetMap(), *old);
             old->entry = h->def->entry;
-            old->live = Spawn(p->GetMap(), old->entry, old->x, old->y, old->z, old->o, 1u << camp->bit);
-            SaveProp(camp->account, *old);
+            old->live = Spawn(p->GetMap(), old->entry, old->x, old->y, old->z, old->o, 1u << plot->bit);
+            SaveProp(*plot, *old);
             Ok(p, "Your new house stands where the old one was.");
         }
         else
         {
-            prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << camp->bit);
-            camp->props.push_back(prop);
-            camp->house = prop.id;
-            camp->tier = 2;
-            SaveProp(camp->account, prop);
-            SaveCamp(*camp);
+            prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << plot->bit);
+            plot->props.push_back(prop);
+            plot->house = prop.id;
+            SaveProp(*plot, prop);
+            SaveCamp(*plot);
             Ok(p, "Your house stands. Welcome home! Move or turn it under Arrange.");
         }
         SendState(p);
         SendNearby(p);
     }
 
+    // The kit is bought once; pitching it, or pitching it somewhere else, is free.
     void OpClaim(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
-        bool const moving = g_camps.count(account) != 0;
-        std::string const why = SiteBlocker(p, account);
+        Camp* existing = OwnCamp(account);
+        std::string const why = SiteBlocker(p, account, false);
         if (!why.empty())
             return Err(p, why);
-        if (!Pay(p, moving ? g_conf.movePrice : g_conf.campPrice))
+        uint32 const now = uint32(GameTime::GetGameTime().count());
+        if (existing && g_pitchReady[account] > now)
+            return Err(p, "You can pitch your camp again in " + std::to_string(g_pitchReady[account] - now) + " s.");
+        if (!existing && !Pay(p, g_conf.campPrice))
             return;
 
         DropGhost(account);
         Camp& camp = g_camps[account];
-        Map* oldMap = moving ? CampMap(camp) : nullptr;
+        bool const fresh = !existing;
+        Map* oldMap = !fresh && !camp.packed ? CampMap(camp) : nullptr;
         float const ox = camp.x, oy = camp.y;
         for (Prop& prop : camp.props)
             Despawn(oldMap, prop);
 
+        camp.key = account;
         camp.account = account;
+        camp.plot = false;
+        camp.packed = false;
         camp.map = p->GetMapId();
         camp.x = p->GetPositionX();
         camp.y = p->GetPositionY();
@@ -936,7 +1069,7 @@ namespace
         camp.o = p->GetOrientation();
         camp.bit = FreeBit(camp.map, camp.x, camp.y, account);
 
-        if (moving)
+        if (!fresh && !camp.props.empty())
         {
             // the layout travels along and settles onto the new ground
             for (Prop& prop : camp.props)
@@ -945,101 +1078,69 @@ namespace
                 prop.y = camp.y + (prop.y - oy);
                 float const ground = p->GetMap()->GetHeight(PHASEMASK_NORMAL, prop.x, prop.y, camp.z + 10.0f, true, 30.0f);
                 prop.z = ground > INVALID_HEIGHT ? ground : camp.z;
-                SaveProp(account, prop);
+                SaveProp(camp, prop);
             }
         }
         else
         {
-            // a new camp starts with a tent and a fire to cook on
+            // a camp starts with a tent and a fire to cook on
             if (PropDef const* tent = FindDef("tent"))
                 camp.props.push_back(MakeProp(p, tent, 0.0f));
             if (PropDef const* fire = FindDef("cookfire") ? FindDef("cookfire") : FindDef("campfire"))
                 camp.props.push_back(MakeProp(p, fire, float(M_PI) / 2.5f));
             for (Prop const& prop : camp.props)
-                SaveProp(account, prop);
+                SaveProp(camp, prop);
         }
+        g_pitchReady[account] = now + g_conf.pitchCooldown;
         SaveCamp(camp);
+        Materialise(camp, p->GetMap());
         ResetPhases();
-        Ok(p, moving ? "Your camp has moved here." : "You pitch your camp. Welcome home.");
+        Ok(p, fresh ? "You pitch your camp. The kit is yours now: pack it up and pitch it anywhere, free of charge."
+                    : "You pitch your camp here.");
         SendState(p);
         SendNearby(p);
     }
 
+    // Packing keeps everything for the next pitch.
     void OpAbandon(Player* p)
     {
         uint32 const account = p->GetSession()->GetAccountId();
-        auto it = g_camps.find(account);
-        if (it == g_camps.end())
-            return Err(p, "You have no camp.");
+        Camp* camp = OwnCamp(account);
+        if (!camp || camp->packed)
+            return Err(p, "Your camp is packed already.");
         DropGhost(account);
-        Map* map = CampMap(it->second);
-        for (Prop& prop : it->second.props)
+        Map* map = CampMap(*camp);
+        for (Prop& prop : camp->props)
             Despawn(map, prop);
-        g_camps.erase(it);
-        CharacterDatabase.Execute("DELETE FROM hh_camp_prop WHERE account = {}", account);
-        CharacterDatabase.Execute("DELETE FROM hh_camp WHERE account = {}", account);
-        CharacterDatabase.Execute("DELETE FROM hh_home WHERE account = {}", account);
+        camp->packed = true;
+        SaveCamp(*camp);
         ResetPhases();
-        Ok(p, "You break camp. Nothing is left but trampled grass.");
+        Ok(p, "You pack up your camp. Everything is stowed for the next time you pitch it.");
         SendState(p);
         SendNearby(p);
-    }
-
-    Camp* CampHere(Player* p)
-    {
-        auto it = g_camps.find(p->GetSession()->GetAccountId());
-        if (it == g_camps.end())
-        {
-            Err(p, "You have no camp yet.");
-            return nullptr;
-        }
-        Camp& c = it->second;
-        if (c.map != p->GetMapId() || Dist2D(c.x, c.y, p->GetPositionX(), p->GetPositionY()) > RadiusOf(c))
-        {
-            Err(p, c.tier ? "Stand on your plot to build." : "Stand inside your camp to build.");
-            return nullptr;
-        }
-        return &c;
-    }
-
-    bool Throttled(Player* p)
-    {
-        uint32& ready = g_propReady[p->GetSession()->GetAccountId()];
-        if (ready > g_clock)
-            return true;
-        ready = g_clock + PROP_COOLDOWN_MS;
-        return false;
     }
 
     void OpPlace(Player* p, std::string const& key)
     {
-        Camp* camp = CampHere(p);
-        if (!camp || Throttled(p))
+        Camp* site = SiteHere(p);
+        if (!site || Throttled(p))
             return;
         PropDef const* def = FindDef(key);
         if (!def)
             return Err(p, "Unknown item.");
-        if (MaxPropsOf(*camp) && camp->props.size() >= MaxPropsOf(*camp))
-            return Err(p, "Your camp is full.");
+        if (MaxPropsOf(*site) && site->props.size() >= MaxPropsOf(*site))
+            return Err(p, site->plot ? "Your plot is full." : "Your camp is full.");
         Prop prop = MakeProp(p, def, 0.0f);
-        if (Dist2D(prop.x, prop.y, camp->x, camp->y) > RadiusOf(*camp))
-            return Err(p, "That would stand outside your camp.");
+        if (Dist2D(prop.x, prop.y, site->x, site->y) > RadiusOf(*site))
+            return Err(p, "That would stand outside.");
         if (!Pay(p, PropPrice(def)))
             return;
-        prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << camp->bit);
-        camp->props.push_back(prop);
-        SaveProp(camp->account, prop);
+        prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << site->bit);
+        site->props.push_back(prop);
+        SaveProp(*site, prop);
         Send(p, Join("SEL", prop.id));
         SendState(p);
         SendNearby(p);
-    }
-
-    Prop* FindProp(Camp& camp, uint32 id)
-    {
-        for (Prop& prop : camp.props)
-            if (prop.id == id)
-                return &prop;
-        return nullptr;
     }
 
     // Offsets come relative to the player's facing, so "forward" means away from them.
@@ -1047,10 +1148,10 @@ namespace
     {
         if (a.size() < 6)
             return;
-        Camp* camp = CampHere(p);
-        if (!camp || Throttled(p))
+        Camp* site = SiteHere(p);
+        if (!site || Throttled(p))
             return;
-        Prop* prop = FindProp(*camp, ToUInt(a[1]));
+        Prop* prop = FindProp(*site, ToUInt(a[1]));
         if (!prop)
             return Err(p, "That piece is gone.");
         float const fwd = std::clamp(ToFloat(a[2]), -5.0f, 5.0f);
@@ -1060,8 +1161,8 @@ namespace
         float const o = p->GetOrientation();
         float const nx = prop->x + std::cos(o) * fwd + std::cos(o - float(M_PI) / 2) * right;
         float const ny = prop->y + std::sin(o) * fwd + std::sin(o - float(M_PI) / 2) * right;
-        if (Dist2D(nx, ny, camp->x, camp->y) > RadiusOf(*camp))
-            return Err(p, "That would stand outside your camp.");
+        if (Dist2D(nx, ny, site->x, site->y) > RadiusOf(*site))
+            return Err(p, "That would stand outside.");
         float nz = prop->z + up;
         if (up == 0.0f && (fwd != 0.0f || right != 0.0f))
         {
@@ -1074,24 +1175,24 @@ namespace
         prop->y = ny;
         prop->z = nz;
         prop->o = Position::NormalizeOrientation(prop->o + turn);
-        prop->live = Spawn(p->GetMap(), prop->entry, prop->x, prop->y, prop->z, prop->o, 1u << camp->bit);
-        SaveProp(camp->account, *prop);
+        prop->live = Spawn(p->GetMap(), prop->entry, prop->x, prop->y, prop->z, prop->o, 1u << site->bit);
+        SaveProp(*site, *prop);
         SendNearby(p);
     }
 
     void OpRemove(Player* p, uint32 id)
     {
-        Camp* camp = CampHere(p);
-        if (!camp)
+        Camp* site = SiteHere(p);
+        if (!site)
             return;
-        if (id == camp->house)
+        if (site->plot && id == site->house)
             return Err(p, "The house stays; change it under Home.");
-        for (auto it = camp->props.begin(); it != camp->props.end(); ++it)
+        for (auto it = site->props.begin(); it != site->props.end(); ++it)
             if (it->id == id)
             {
                 Despawn(p->GetMap(), *it);
-                camp->props.erase(it);
-                CharacterDatabase.Execute("DELETE FROM hh_camp_prop WHERE id = {}", id);
+                site->props.erase(it);
+                DeleteProp(*site, id);
                 SendState(p);
                 SendNearby(p);
                 return;
@@ -1099,21 +1200,32 @@ namespace
         Err(p, "That piece is gone.");
     }
 
-    void OpTravel(Player* p)
+    // "camp" or a plot id
+    void OpTravel(Player* p, std::string const& target)
     {
         uint32 const account = p->GetSession()->GetAccountId();
-        auto it = g_camps.find(account);
-        if (it == g_camps.end())
-            return Err(p, "You have no camp.");
+        Camp* dest = nullptr;
+        if (target.empty() || target == "camp")
+        {
+            dest = OwnCamp(account);
+            if (!dest || dest->packed)
+                return Err(p, "Your camp is packed. Pitch it somewhere first.");
+        }
+        else
+        {
+            auto it = g_camps.find(PLOT_KEY + ToUInt(target));
+            if (it == g_camps.end() || it->second.account != account)
+                return Err(p, "That plot is not yours.");
+            dest = &it->second;
+        }
         std::string const why = TravelBlocker(p);
         if (!why.empty())
             return Err(p, why);
         uint32 const now = uint32(GameTime::GetGameTime().count());
         if (g_travelReady[account] > now)
-            return Err(p, "You can travel to your camp again in " + std::to_string((g_travelReady[account] - now + 59) / 60) + " min.");
-        g_travelReady[account] = now + (it->second.tier >= 2 ? g_conf.houseTravelCooldown : g_conf.travelCooldown);
-        Camp const& c = it->second;
-        p->TeleportTo(c.map, c.x, c.y, c.z + 0.5f, c.o);
+            return Err(p, "You can travel home again in " + std::to_string((g_travelReady[account] - now + 59) / 60) + " min.");
+        g_travelReady[account] = now + (dest->plot && dest->house ? g_conf.houseTravelCooldown : g_conf.travelCooldown);
+        p->TeleportTo(dest->map, dest->x, dest->y, dest->z + 0.5f, dest->o);
     }
 
     void Dispatch(Player* p, std::string const& payload)
@@ -1125,10 +1237,10 @@ namespace
         std::string const& op = a[0];
         if (op == "HELLO")
         {
-            Send(p, Join("HI", g_conf.enable ? 1 : 0, 1));
-            SendState(p);
+            Send(p, Join("HI", g_conf.enable ? 1 : 0, 2));
             SendCatalogue(p);
             SendHomes(p);
+            SendState(p);
             SendNearby(p);
             return;
         }
@@ -1137,13 +1249,14 @@ namespace
         if (op == "STATE")   { SendState(p); SendNearby(p); return; }
         if (op == "CHECK")   return OpCheck(p);
         if (op == "CLAIM")   return OpClaim(p);
-        if (op == "ABANDON") return OpAbandon(p);
-        if (op == "TRAVEL")  return OpTravel(p);
+        if (op == "ABANDON" || op == "PACK") return OpAbandon(p);
+        if (op == "TRAVEL")  return OpTravel(p, a.size() > 1 ? a[1] : "camp");
         if (op == "NEAR")    return SendNearby(p);
         if (op == "PLACE" && a.size() > 1) return OpPlace(p, a[1]);
         if (op == "NUDGE")   return OpNudge(p, a);
         if (op == "REMOVE" && a.size() > 1) return OpRemove(p, ToUInt(a[1]));
-        if (op == "UPGRADE") return OpUpgrade(p);
+        if (op == "UPGRADE" || op == "BUYPLOT") return OpBuyPlot(p);
+        if (op == "RELEASE" && a.size() > 1) return OpRelease(p, ToUInt(a[1]));
         if (op == "HOUSE" && a.size() > 1) return OpHouse(p, a[1]);
         if (op == "SHOW" && a.size() > 1) return OpShow(p, a[1]);
         Err(p, "Unknown request.");
@@ -1192,9 +1305,9 @@ namespace
         Camp* nearest = nullptr;
         float best = 1e9f;
         bool byFire = false;
-        for (auto& [acc, c] : g_camps)
+        for (auto& [key, c] : g_camps)
         {
-            if (c.map != mapId)
+            if (!Standing(c) || c.map != mapId)
                 continue;
             float const d = Dist2D(c.x, c.y, px, py);
             if (d > ViewOf(c))
@@ -1205,8 +1318,8 @@ namespace
                 best = d;
                 nearest = &c;
             }
-            // a home rests you anywhere on its plot, like an inn
-            if (g_conf.rest && c.tier && d <= RadiusOf(c))
+            // a plot rests you anywhere on it, like an inn
+            if (g_conf.rest && c.plot && d <= RadiusOf(c))
                 byFire = true;
             if (g_conf.rest && !byFire)
                 for (Prop const& prop : c.props)
@@ -1223,8 +1336,8 @@ namespace
 
         if (p->GetPhaseMask() != want)
         {
-            for (auto& [acc, c] : g_camps)
-                if (c.map == mapId && Dist2D(c.x, c.y, px, py) <= ViewOf(c))
+            for (auto& [key, c] : g_camps)
+                if (Standing(c) && c.map == mapId && Dist2D(c.x, c.y, px, py) <= ViewOf(c))
                     Materialise(c, p->GetMap());
             p->SetPhaseMask(want, true);
         }
@@ -1246,7 +1359,7 @@ namespace
         }
     }
 
-    // After a camp appears, moves or goes: everyone re-evaluates on the next tick.
+    // After a site appears, moves or goes: everyone re-evaluates on the next tick.
     void ResetPhases()
     {
         std::lock_guard<std::mutex> lock(g_lock);
@@ -1310,8 +1423,39 @@ namespace
         g_conf.housePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.Price", 2500000);
         g_conf.houseChangePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.ChangePrice", 500000);
         g_conf.houseTravelCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.House.TravelCooldown", 600);
-        g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "2589:20,2835:20,2840:10");
-        g_houseItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.House.Materials", "2592:40,2836:30,2841:20");
+        g_conf.maxPlots = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPerAccount", 3), 1, 50);
+        g_conf.pitchCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.Camp.PitchCooldown", 60);
+        g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "");
+        g_houseItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.House.Materials", "");
+    }
+
+    // 0.2 kept a plot inside the camp (hh_home). Such a camp becomes a plot of its own; every camp owner gets the kit.
+    void Migrate()
+    {
+        QueryResult has = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'hh_home'");
+        if (!has || has->Fetch()[0].Get<uint64>() == 0)
+            return;
+        uint32 nextId = 1;
+        if (QueryResult r = CharacterDatabase.Query("SELECT COALESCE(MAX(id), 0) FROM hh_plot"))
+            nextId = r->Fetch()[0].Get<uint32>() + 1;
+        uint32 moved = 0;
+        if (QueryResult r = CharacterDatabase.Query("SELECT h.account, h.house_prop FROM hh_home h JOIN hh_camp c ON c.account = h.account WHERE h.tier >= 1"))
+            do
+            {
+                Field* f = r->Fetch();
+                uint32 const account = f[0].Get<uint32>(), id = nextId++;
+                CharacterDatabase.DirectExecute("INSERT INTO hh_plot (id, account, map, x, y, z, o, phase_bit, house_prop) "
+                    "SELECT {}, account, map, x, y, z, o, phase_bit, {} FROM hh_camp WHERE account = {}", id, f[1].Get<uint32>(), account);
+                CharacterDatabase.DirectExecute("INSERT INTO hh_plot_prop (id, plot, entry, x, y, z, o) "
+                    "SELECT id, {}, entry, x, y, z, o FROM hh_camp_prop WHERE account = {}", id, account);
+                CharacterDatabase.DirectExecute("DELETE FROM hh_camp_prop WHERE account = {}", account);
+                CharacterDatabase.DirectExecute("DELETE FROM hh_camp WHERE account = {}", account);
+                CharacterDatabase.DirectExecute("REPLACE INTO hh_kit (account, packed) VALUES ({}, 1)", account);
+                ++moved;
+            } while (r->NextRow());
+        CharacterDatabase.DirectExecute("INSERT IGNORE INTO hh_kit (account, packed) SELECT account, 0 FROM hh_camp");
+        CharacterDatabase.DirectExecute("RENAME TABLE hh_home TO hh_home_old");
+        LOG_INFO("module", "Hearth & Home: {} plot(s) of version 0.2 moved into their own homes", moved);
     }
 
     void LoadCamps()
@@ -1324,66 +1468,114 @@ namespace
             "CREATE TABLE IF NOT EXISTS hh_camp_prop (id INT UNSIGNED NOT NULL PRIMARY KEY, account INT UNSIGNED NOT NULL, "
             "entry INT UNSIGNED NOT NULL, x FLOAT NOT NULL, y FLOAT NOT NULL, z FLOAT NOT NULL, o FLOAT NOT NULL, KEY account (account)) "
             "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home camp props'");
-
         CharacterDatabase.DirectExecute(
-            "CREATE TABLE IF NOT EXISTS hh_home (account INT UNSIGNED NOT NULL PRIMARY KEY, tier TINYINT UNSIGNED NOT NULL, "
-            "house_prop INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home plots and houses'");
+            "CREATE TABLE IF NOT EXISTS hh_kit (account INT UNSIGNED NOT NULL PRIMARY KEY, packed TINYINT UNSIGNED NOT NULL DEFAULT 0) "
+            "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home: who owns a camp kit and whether it is packed'");
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS hh_plot (id INT UNSIGNED NOT NULL PRIMARY KEY, account INT UNSIGNED NOT NULL, map SMALLINT UNSIGNED NOT NULL, "
+            "x FLOAT NOT NULL, y FLOAT NOT NULL, z FLOAT NOT NULL, o FLOAT NOT NULL, phase_bit TINYINT UNSIGNED NOT NULL, "
+            "house_prop INT UNSIGNED NOT NULL DEFAULT 0, KEY account (account)) "
+            "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home plots, several per account'");
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS hh_plot_prop (id INT UNSIGNED NOT NULL PRIMARY KEY, plot INT UNSIGNED NOT NULL, "
+            "entry INT UNSIGNED NOT NULL, x FLOAT NOT NULL, y FLOAT NOT NULL, z FLOAT NOT NULL, o FLOAT NOT NULL, KEY plot (plot)) "
+            "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Hearth & Home plot props'");
+        Migrate();
 
         g_camps.clear();
+        std::unordered_map<uint32, bool> kits;
+        if (QueryResult r = CharacterDatabase.Query("SELECT account, packed FROM hh_kit"))
+            do
+            {
+                Field* f = r->Fetch();
+                kits[f[0].Get<uint32>()] = f[1].Get<uint8>() != 0;
+            } while (r->NextRow());
         if (QueryResult r = CharacterDatabase.Query("SELECT account, map, x, y, z, o, phase_bit FROM hh_camp"))
             do
             {
                 Field* f = r->Fetch();
-                Camp& c = g_camps[f[0].Get<uint32>()];
-                c.account = f[0].Get<uint32>();
+                uint32 const account = f[0].Get<uint32>();
+                Camp& c = g_camps[account];
+                c.key = c.account = account;
                 c.map = f[1].Get<uint32>();
                 c.x = f[2].Get<float>();
                 c.y = f[3].Get<float>();
                 c.z = f[4].Get<float>();
                 c.o = f[5].Get<float>();
                 c.bit = f[6].Get<uint8>();
+                c.packed = kits.count(account) && kits[account];
+            } while (r->NextRow());
+        // a kit without a camp row: bought, packed, nothing built yet
+        for (auto const& [account, packed] : kits)
+            if (!g_camps.count(account))
+            {
+                Camp& c = g_camps[account];
+                c.key = c.account = account;
+                c.packed = true;
+            }
+        if (QueryResult r = CharacterDatabase.Query("SELECT id, account, map, x, y, z, o, phase_bit, house_prop FROM hh_plot"))
+            do
+            {
+                Field* f = r->Fetch();
+                Camp c;
+                c.plot = true;
+                c.plotId = f[0].Get<uint32>();
+                c.key = PLOT_KEY + c.plotId;
+                c.account = f[1].Get<uint32>();
+                c.map = f[2].Get<uint32>();
+                c.x = f[3].Get<float>();
+                c.y = f[4].Get<float>();
+                c.z = f[5].Get<float>();
+                c.o = f[6].Get<float>();
+                c.bit = f[7].Get<uint8>();
+                c.house = f[8].Get<uint32>();
+                g_nextPlotId = std::max(g_nextPlotId, c.plotId + 1);
+                g_camps[c.key] = c;
             } while (r->NextRow());
 
         uint32 count = 0;
+        auto readProp = [](Field* f) {
+            Prop prop;
+            prop.id = f[0].Get<uint32>();
+            prop.entry = f[2].Get<uint32>();
+            prop.x = f[3].Get<float>();
+            prop.y = f[4].Get<float>();
+            prop.z = f[5].Get<float>();
+            prop.o = f[6].Get<float>();
+            g_nextPropId = std::max(g_nextPropId, prop.id + 1);
+            return prop;
+        };
         if (QueryResult r = CharacterDatabase.Query("SELECT id, account, entry, x, y, z, o FROM hh_camp_prop ORDER BY id"))
             do
             {
                 Field* f = r->Fetch();
-                Prop prop;
-                prop.id = f[0].Get<uint32>();
-                prop.entry = f[2].Get<uint32>();
-                prop.x = f[3].Get<float>();
-                prop.y = f[4].Get<float>();
-                prop.z = f[5].Get<float>();
-                prop.o = f[6].Get<float>();
-                g_nextPropId = std::max(g_nextPropId, prop.id + 1);
                 auto it = g_camps.find(f[1].Get<uint32>());
                 if (it != g_camps.end())
                 {
-                    it->second.props.push_back(prop);
+                    it->second.props.push_back(readProp(f));
+                    ++count;
+                }
+            } while (r->NextRow());
+        if (QueryResult r = CharacterDatabase.Query("SELECT id, plot, entry, x, y, z, o FROM hh_plot_prop ORDER BY id"))
+            do
+            {
+                Field* f = r->Fetch();
+                auto it = g_camps.find(PLOT_KEY + f[1].Get<uint32>());
+                if (it != g_camps.end())
+                {
+                    it->second.props.push_back(readProp(f));
                     ++count;
                 }
             } while (r->NextRow());
 
-        if (QueryResult r = CharacterDatabase.Query("SELECT account, tier, house_prop FROM hh_home"))
-            do
-            {
-                Field* f = r->Fetch();
-                auto it = g_camps.find(f[0].Get<uint32>());
-                if (it == g_camps.end())
-                    continue;
-                it->second.tier = std::min<uint8>(f[1].Get<uint8>(), 2);
-                it->second.house = f[2].Get<uint32>();
-            } while (r->NextRow());
-
         // a bit outside the configured range (conf changed) is reassigned
-        for (auto& [acc, c] : g_camps)
-            if (c.bit < g_conf.bitMin || c.bit > g_conf.bitMax)
+        for (auto& [key, c] : g_camps)
+            if (Standing(c) && (c.bit < g_conf.bitMin || c.bit > g_conf.bitMax))
             {
-                c.bit = FreeBit(c.map, c.x, c.y, acc);
+                c.bit = FreeBit(c.map, c.x, c.y, key);
                 SaveCamp(c);
             }
-        LOG_INFO("module", "Hearth & Home: {} camps with {} props loaded", g_camps.size(), count);
+        LOG_INFO("module", "Hearth & Home: {} camps and plots with {} props loaded", g_camps.size(), count);
     }
 }
 

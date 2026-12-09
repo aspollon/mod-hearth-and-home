@@ -16,13 +16,13 @@ Made for [AFK Realm](https://github.com/aspollon/AFK-Realm), which builds it in 
 
 Not allowed: cities, towns, sanctuaries, instances, water, indoors, within 40 yards of quest givers, trainers, vendors, flight masters and other service NPCs, and within 60 yards of another camp. One camp per account.
 
-## Plot and house
+## Camp and home
 
-- **Plot.** In the *Home* tab, a camp becomes your plot for 100 gold, 20 Linen Cloth, 20 Rough Stone and 10 Copper Bars. A plot is wider (45 yards), holds 120 pieces, other players see it from 120 yards, and you rest anywhere on it like in an inn. Plots keep 100 yards from other camps and plots.
-- **House.** On your plot, pick one of about 20 buildings of the game (houses, huts, a barn, troll and draenei huts) and build it for 250 gold, 40 Wool Cloth, 30 Coarse Stone and 20 Bronze Bars. It goes up in front of you with the door facing you; turn and move it under *Arrange*. *Show it here* puts a building up for 30 seconds so you can see it first, because the game cannot draw buildings in the add-on's preview. Another house in the same spot costs 50 gold.
-- **Travel home** with a house waits 10 minutes instead of 30.
+- **Camp.** A camp kit costs 15 gold once. Pitch it anywhere in the open world, pack it up when you move on and pitch it somewhere else - free, with everything you built in it. Sitting by a fire rests you like an inn.
+- **Plots.** In the *Home* tab, buy the land you stand on as a plot for 100 gold. A plot is yours for good, separate from your camp: 45 yards wide, 120 pieces, seen from 120 yards, and you rest anywhere on it like in an inn. You can own up to 3 plots (a setting); each keeps 100 yards from other camps and plots. Travel to each from the list, or give one up.
+- **House.** On a plot, pick one of about 20 buildings of the game (houses, huts, a barn, troll and draenei huts) and build it for 250 gold. It goes up in front of you with the door facing you; turn and move it under *Arrange*. *Show it here* puts a building up for 30 seconds so you can see it first. Another house in the same spot costs 50 gold. Travel to a plot with a house waits 10 minutes instead of 30.
 
-Prices and materials are settings. These are the game's own buildings; retail houses with rooms behind the door come with stage 3.
+Prices are settings; materials can be required on top (off by default). These are the game's own buildings; retail houses with rooms behind the door come with stage 3. Plots from version 0.2 become plots of their own on the first start of 0.3.
 
 ## Install
 
@@ -42,7 +42,7 @@ All in `mod_hearth_and_home.conf`: prices, the number of pieces per camp, the ca
 
 ## How it works
 
-Camp pieces are ordinary 3.3.5a game objects in a phase of their own. Players near a camp get that phase added, so they see the camp and the normal world together; everyone else does not see it. Camps closer than 600 yards use different phase bits (20 to 31 by default). Camps and pieces live in the characters database (`hh_camp`, `hh_camp_prop`, `hh_home`), not in the world database, so a world database reimport keeps them.
+Camp pieces are ordinary 3.3.5a game objects in a phase of their own. Players near a camp get that phase added, so they see the camp and the normal world together; everyone else does not see it. Camps closer than 600 yards use different phase bits (20 to 31 by default). Camps and pieces live in the characters database (`hh_camp`, `hh_camp_prop`, `hh_kit`, `hh_plot`, `hh_plot_prop`), not in the world database, so a world database reimport keeps them.
 
 ## Roadmap
 

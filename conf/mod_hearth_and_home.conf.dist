@@ -14,17 +14,18 @@ HearthAndHome.Enable = 1
 
 #
 #    HearthAndHome.Camp.Price
-#        Description: Price of a new camp, in copper. It comes with a tent and a cooking fire.
+#        Description: Price of the camp kit, in copper, paid once. It comes with a tent and a cooking fire;
+#                     packing it up and pitching it again is free.
 #        Default:     150000 (15 gold)
 
 HearthAndHome.Camp.Price = 150000
 
 #
-#    HearthAndHome.Camp.MovePrice
-#        Description: Price of moving the whole camp to another spot, in copper.
-#        Default:     10000 (1 gold)
+#    HearthAndHome.Camp.PitchCooldown
+#        Description: Seconds between two pitches of the camp (keeps it from being thrown around).
+#        Default:     60
 
-HearthAndHome.Camp.MovePrice = 10000
+HearthAndHome.Camp.PitchCooldown = 60
 
 #
 #    HearthAndHome.Camp.PropPriceRate
@@ -106,14 +107,14 @@ HearthAndHome.PhaseBitLast = 31
 #    PLOT AND HOUSE
 #
 #    HearthAndHome.Home.Enable
-#        Description: Lets players turn their camp into a plot and build a house on it.
+#        Description: Lets players buy plots in the open world and build a house on each.
 #        Default:     1
 
 HearthAndHome.Home.Enable = 1
 
 #
 #    HearthAndHome.Plot.Price
-#        Description: Copper for turning a camp into a plot.
+#        Description: Copper for a plot.
 #        Default:     1000000 (100 gold)
 
 HearthAndHome.Plot.Price = 1000000
@@ -121,12 +122,19 @@ HearthAndHome.Plot.Price = 1000000
 #
 #    HearthAndHome.Plot.Materials
 #    HearthAndHome.House.Materials
-#        Description: Items taken as well, "item:count" separated by commas; empty for none.
-#        Default:     "2589:20,2835:20,2840:10" (Linen Cloth, Rough Stone, Copper Bar)
-#                     "2592:40,2836:30,2841:20" (Wool Cloth, Coarse Stone, Bronze Bar)
+#        Description: Items taken on top of the gold, "item:count" separated by commas.
+#                     Empty: gold only. Example: "2589:20,2835:20" (20 Linen Cloth, 20 Rough Stone)
+#        Default:     "" (gold only)
 
-HearthAndHome.Plot.Materials = "2589:20,2835:20,2840:10"
-HearthAndHome.House.Materials = "2592:40,2836:30,2841:20"
+HearthAndHome.Plot.Materials = ""
+HearthAndHome.House.Materials = ""
+
+#
+#    HearthAndHome.Plot.MaxPerAccount
+#        Description: Plots one account may own at the same time (1-50).
+#        Default:     3
+
+HearthAndHome.Plot.MaxPerAccount = 3
 
 #
 #    HearthAndHome.Plot.Radius
