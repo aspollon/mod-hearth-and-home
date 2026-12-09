@@ -42,6 +42,8 @@ end
 -- ------------------------------------------------------------------------------------------------ window
 
 local f = K.Window("HearthAndHomeFrame", 420, 500, "Interface\\Icons\\INV_Misc_Bag_08")
+f:SetPoint("CENTER", 0, 40)
+f:SetFrameStrata("DIALOG")
 f.title:SetText(ADDON)
 local box = K.Inset(f, -116, 16)
 local pages = K.Tabs(f, box, { "Camp", "Plots" }, function(i) HH.tab = i; f:PickTab(i); H.RedrawHome() end)
@@ -252,6 +254,7 @@ end)
 -- builders of one plot: everyone listed may build, arrange, remove and expand there
 local bf = K.Window("HearthAndHomeBuilders", 260, 400, "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend")
 bf:SetPoint("TOPLEFT", f, "TOPRIGHT", 4, 0)
+bf:SetFrameStrata("DIALOG")
 bf.note:SetText("They may build, expand and travel there.")
 local bfBox = K.Inset(bf, -96, 48)
 local bfAdd = K.Button(bf, "Add a builder", 140)
