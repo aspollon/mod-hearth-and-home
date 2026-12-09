@@ -1726,7 +1726,7 @@ namespace
     {
         HousingHooks::Packet.store(&OnPacket);
         HousingHooks::Instance.store(s_config.enabled ? &PickInstance : nullptr);
-        // Merchant looks through CMSG_GET_MIRRORIMAGE_DATA wait for the commerce step (Esteria's MirrorImage hook).
+        HousingHooks::MirrorImage.store(s_config.enabled ? &MerchantMirrorImage : nullptr);
     }
 
     bool EnterHouse(Player* player, House const& house, Position const* at = nullptr)

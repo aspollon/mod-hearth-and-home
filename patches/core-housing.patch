@@ -1,9 +1,9 @@
 diff --git a/src/server/game/Handlers/HousingHandler.cpp b/src/server/game/Handlers/HousingHandler.cpp
 new file mode 100644
-index 0000000..b47576e
+index 0000000..90d9fee
 --- /dev/null
 +++ b/src/server/game/Handlers/HousingHandler.cpp
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,27 @@
 +/*
 + * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
 + *
@@ -21,6 +21,7 @@ index 0000000..b47576e
 +{
 +    std::atomic<PacketHandler> Packet{ nullptr };
 +    std::atomic<InstancePicker> Instance{ nullptr };
++    std::atomic<MirrorImageData> MirrorImage{ nullptr };
 +}
 +
 +void WorldSession::HandleHousingOpcode(WorldPacket& recvData)
@@ -32,10 +33,10 @@ index 0000000..b47576e
 +}
 diff --git a/src/server/game/Handlers/HousingHooks.h b/src/server/game/Handlers/HousingHooks.h
 new file mode 100644
-index 0000000..2817987
+index 0000000..85f7c01
 --- /dev/null
 +++ b/src/server/game/Handlers/HousingHooks.h
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,36 @@
 +/*
 + * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
 + *
@@ -52,6 +53,7 @@ index 0000000..2817987
 +#include <atomic>
 +
 +class Player;
++class Unit;
 +class WorldPacket;
 +class WorldSession;
 +
@@ -65,9 +67,34 @@ index 0000000..2817987
 +
 +    AC_GAME_API extern std::atomic<PacketHandler> Packet;
 +    AC_GAME_API extern std::atomic<InstancePicker> Instance;
++    // CMSG_GET_MIRRORIMAGE_DATA for a unit that is not a clone: true when the module answered (a house's merchant).
++    using MirrorImageData = bool (*)(Player* player, Unit* unit);
++    AC_GAME_API extern std::atomic<MirrorImageData> MirrorImage;
 +}
 +
 +#endif
+diff --git a/src/server/game/Handlers/SpellHandler.cpp b/src/server/game/Handlers/SpellHandler.cpp
+index c82a822..b011c4b 100644
+--- a/src/server/game/Handlers/SpellHandler.cpp
++++ b/src/server/game/Handlers/SpellHandler.cpp
+@@ -15,6 +15,7 @@
+  * with this program. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "HousingHooks.h"
+ #include "DBCStores.h"
+ #include "GameObjectAI.h"
+ #include "Log.h"
+@@ -777,6 +778,9 @@ void WorldSession::HandleMirrorImageDataRequest(WorldPacket& recvData)
+     if (!unit)
+         return;
+ 
++    if (auto housing = HousingHooks::MirrorImage.load(); housing && housing(_player, unit))
++        return;
++
+     if (!unit->HasCloneCasterAura())
+         return;
+ 
 diff --git a/src/server/game/Maps/MapInstanced.cpp b/src/server/game/Maps/MapInstanced.cpp
 index 5967989..932bd97 100644
 --- a/src/server/game/Maps/MapInstanced.cpp
