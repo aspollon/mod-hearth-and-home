@@ -227,6 +227,12 @@ namespace
     std::unordered_map<ObjectGuid, uint32> s_onPlot;   // player -> house whose plot they stand on (0: none)
     std::unordered_map<ObjectGuid, uint32> s_plotWatch; // player -> ms before the next plot check
     std::vector<Plot> s_plots;
+    // Hearth & Home retail houses in the open world, as lots of no neighborhood: (HHLotTag | prop id, 0).
+    constexpr uint32 HHLotTag = 0xF0000000u;
+    bool IsHHLot(std::pair<uint32, uint8> const& lot) { return (lot.first & HHLotTag) == HHLotTag; }
+    std::map<std::pair<uint32, uint8>, Plot> s_hhPlots;             // where each stands (refreshed on opening)
+    std::map<std::pair<uint32, uint8>, uint32> s_hhLotHouse;               // the plot owner's house
+    void (*s_hhRefresh)(uint32 propId) = nullptr;                          // Hearth & Home spawns the pieces again
     std::vector<ExteriorPiece> s_exterior;
     std::map<uint32, std::string> s_exteriorStyles;                    // style -> name
     std::map<uint32, Fixture> s_fixtures;                              // component -> part
@@ -455,6 +461,11 @@ namespace
 
     Plot const* PlotOfLot(Lot const& lot)
     {
+        if (IsHHLot(lot))
+        {
+            auto it = s_hhPlots.find(lot);
+            return it == s_hhPlots.end() ? nullptr : &it->second;
+        }
         Hood const* hood = FindHood(lot.first);
         return hood ? FindPlot(hood->Map(), lot.second) : nullptr;
     }
@@ -2178,6 +2189,12 @@ namespace
     // about it changed; nothing stands on a free plot.
     void RefreshExterior(Lot const& lot, Map* map = nullptr)
     {
+        if (IsHHLot(lot))
+        {
+            if (s_hhRefresh)
+                s_hhRefresh(lot.first & ~HHLotTag);
+            return;
+        }
         Hood const* hood = FindHood(lot.first);
         if (!map && hood)
             map = LiveMap(*hood);
@@ -2422,9 +2439,69 @@ namespace
         return false;
     }
 
+    // The plot window for a Hearth & Home retail house: Esteria's layout, with no neighborhood and nothing to buy.
+    void SendHHPlot(Player* player, Lot const& lot, Plot const& plot, std::string const& message)
+    {
+        uint32 const account = player->GetSession()->GetAccountId();
+        auto claim = s_hhLotHouse.find(lot);
+        House const* house = claim != s_hhLotHouse.end() && s_houses.count(claim->second) ? &s_houses[claim->second] : nullptr;
+        uint8 const status = house && Builds(*house, account) ? PlotYours : PlotVisitable;
+        WorldPacket data(SMSG_HH_HOUSING_PLOT, 128);
+        data << uint16(1) << status << uint32(0) << uint8(0) << std::string("Hearth & Home") << (house ? house->owner : std::string())
+             << message;
+        PlotLook const l = LookOf(lot);
+        data << l.style << l.dx << l.dy << l.dz << l.turn << l.scale << PlotReachYd;
+        uint8 const styles = status == PlotYours ? uint8(std::min<size_t>(s_exteriorStyles.size(), 255)) : 0;
+        data << styles;
+        size_t n = 0;
+        for (auto const& [id, name] : s_exteriorStyles)
+            if (n++ < styles)
+                data << id << name;
+        ByteBuffer parts;
+        uint8 types = 0;
+        if (status == PlotYours)
+            for (uint8 type : FixtureTypes)
+            {
+                Fixture const* now = PartOf(lot, l.style, type);
+                std::vector<Fixture const*> options;
+                for (auto const& [id, x] : s_fixtures)
+                    if (Fits(x, l.style, type))
+                        options.push_back(&x);
+                if (!now || options.size() < 2)
+                    continue;
+                parts << type << now->id << uint16(options.size());
+                for (Fixture const* x : options)
+                    parts << x->id << x->parent << x->name;
+                ++types;
+            }
+        data << types;
+        data.append(parts);
+        Fixture const* base = status == PlotYours ? PartOf(lot, l.style, FixtureBase) : nullptr;
+        Fixture const* roof = status == PlotYours ? PartOf(lot, l.style, FixtureRoof) : nullptr;
+        std::vector<Spot> const spots = base && roof ? HouseSpots(*base, *roof) : std::vector<Spot>{};
+        uint32 const roofShape = roof ? (s_fixtureHooks.count(roof->id) ? roof->id : roof->parent) : 0;
+        float const s = l.scale, yaw = plot.house[3] + l.turn * float(M_PI) / 180;
+        uint8 const spotCount = uint8(std::min<size_t>(spots.size(), 255));
+        data << spotCount;
+        for (size_t i = 0; i < spotCount; ++i)
+        {
+            Rooms::Hook const& h = spots[i].hooks.begin()->second;
+            Rooms::Pose const p = Rooms::OnPlot(plot.house[0] + l.dx, plot.house[1] + l.dy, plot.house[2] + l.dz, yaw,
+                { h.x * s, h.y * s, h.z * s, h.rotDeg });
+            data << p.x << p.y << p.z << spots[i].accepts << SpotType(lot, spots, i, roofShape);
+        }
+        data << uint32(0) << uint8(0) << (house ? house->id : 0u) << uint8(0) << uint8(0);
+        player->SendDirectMessage(&data);
+    }
+
     void SendPlot(Player* player, Lot const& lot, Plot const& plot, std::string const& message = "")
     {
         uint32 const account = player->GetSession()->GetAccountId();
+        if (IsHHLot(lot))
+        {
+            SendHHPlot(player, lot, plot, message);
+            return;
+        }
         Hood const* hood = FindHood(lot.first);
         if (!hood)
             return;
@@ -2743,6 +2820,15 @@ namespace
     Plot const* ViewedPlot(Player* player, Lot* lot = nullptr)
     {
         auto it = s_plotView.find(player->GetGUID());
+        if (it != s_plotView.end() && IsHHLot(it->second))
+        {
+            Plot const* p = PlotOfLot(it->second);
+            if (!p || p->map != player->GetMapId() || player->GetExactDist2d(p->house[0], p->house[1]) > PlotReach + 20.0f)
+                return nullptr;
+            if (lot)
+                *lot = it->second;
+            return p;
+        }
         Hood const* here = HoodOfMap(player->GetMap());
         if (it == s_plotView.end() || !here || here->id != it->second.first)
             return nullptr;
@@ -3104,8 +3190,19 @@ namespace
                 plot = own.plot;
                 lot = { own.hood, plot ? plot->index : uint8(0) };
             }
-            auto owner = plot ? s_plotHouse.find(lot) : s_plotHouse.end();
-            if (owner == s_plotHouse.end() || !s_houses.count(owner->second) || s_houses[owner->second].account != account)
+            uint32 lotHouse = 0;
+            if (plot && IsHHLot(lot))
+            {
+                auto it = s_hhLotHouse.find(lot);
+                lotHouse = it == s_hhLotHouse.end() ? 0 : it->second;
+            }
+            else if (plot)
+            {
+                auto it = s_plotHouse.find(lot);
+                lotHouse = it == s_plotHouse.end() ? 0 : it->second;
+            }
+            if (!lotHouse || !s_houses.count(lotHouse) || !Builds(s_houses[lotHouse], account)
+                || (IsHHLot(lot) && action == ActionMoveOut))
             {
                 packet.rfinish();
                 return;
@@ -3221,6 +3318,17 @@ namespace
             Plot const* plot = ViewedPlot(player, &lot);
             if (!plot)
                 return;
+            if (IsHHLot(lot))
+            {
+                // Hearth & Home: nothing to buy; Enter goes into the plot owner's house
+                if (auto it = s_hhLotHouse.find(lot); action == ActionEnterPlot && it != s_hhLotHouse.end() && s_houses.count(it->second))
+                {
+                    std::string const error = HHEnterOwned(player, s_houses[it->second].account);
+                    if (!error.empty())
+                        ChatHandler(session).SendNotification("%s", error.c_str());
+                }
+                return;
+            }
             if (action == ActionBuyPlot)
             {
                 std::string const error = BuyPlot(player, lot, *plot, houseId);
@@ -3871,16 +3979,21 @@ std::vector<std::pair<uint32, std::string>> HHExteriorStyles()
     return out;
 }
 
-std::vector<HHPiece> HHExterior(uint32 style, float x, float y, float z, float yaw)
+std::vector<HHPiece> HHExterior(uint32 propId, uint32 style, float x, float y, float z, float yaw)
 {
     std::lock_guard<std::recursive_mutex> guard(s_lock);
     std::vector<HHPiece> out;
     if (!s_loaded || !s_exteriorStyles.count(style))
         return out;
-    Lot const lot{ 0xFFFFFFFFu, 0 };   // no neighborhood: default parts of the style
-    PlotLook look;
-    look.style = style;
-    s_plotLook[lot] = look;
+    // a placed house keeps the look its owner chose in the plot window; a preview (prop 0) has the style's defaults
+    Lot const lot{ propId ? (HHLotTag | propId) : 0xFFFFFFFFu, 0 };
+    bool const preview = !propId || !s_plotLook.count(lot);
+    if (preview)
+    {
+        PlotLook look;
+        look.style = style;
+        s_plotLook[lot] = look;
+    }
     Plot plot;
     plot.house[0] = x; plot.house[1] = y; plot.house[2] = z; plot.house[3] = yaw;
     plot.corner[0] = x + std::cos(yaw) * 12.0f;   // the front door faces the way the house was turned
@@ -3888,8 +4001,56 @@ std::vector<HHPiece> HHExterior(uint32 style, float x, float y, float z, float y
     plot.corner[2] = z;
     for (Placement const& p : Exterior(lot, plot))
         out.push_back({ p.entry, p.x, p.y, p.z, p.yaw });
-    s_plotLook.erase(lot);
+    if (preview)
+        s_plotLook.erase(lot);
     return out;
+}
+
+// The plot window (Esteria's Plot.lua) for a retail house on a Hearth & Home plot: style, parts, roof spots, placement.
+std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint32 style, uint32 mapId, float x, float y, float z, float yaw)
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    if (!s_config.enabled || !s_loaded)
+        return "Houses are not available on this realm.";
+    Lot const lot{ HHLotTag | propId, 0 };
+    Plot& plot = s_hhPlots[lot];
+    plot.map = uint16(mapId);
+    plot.house[0] = x; plot.house[1] = y; plot.house[2] = z; plot.house[3] = yaw;
+    plot.corner[0] = x + std::cos(yaw) * 12.0f; plot.corner[1] = y + std::sin(yaw) * 12.0f; plot.corner[2] = z; plot.corner[3] = yaw;
+    if (!s_plotLook.count(lot))
+    {
+        PlotLook look;
+        look.style = style;
+        s_plotLook[lot] = look;
+        CharacterDatabase.Execute("REPLACE INTO housing_plot_style (neighborhood_id, plot, style, offset_x, offset_y, turn, offset_z, "
+            "scale) VALUES ({}, 0, {}, 0, 0, 0, 0, 1)", lot.first, style);
+    }
+    House* house = HouseOfAccount(owner);
+    if (!house && owner == player->GetSession()->GetAccountId())
+        house = Claim(player);
+    if (house)
+        s_hhLotHouse[lot] = house->id;
+    s_plotView[player->GetGUID()] = lot;
+    SendPlot(player, lot, plot);
+    return "";
+}
+
+void HHHousingSetRefresh(void (*refresh)(uint32 propId))
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    s_hhRefresh = refresh;
+}
+
+// A retail house taken off its plot: its look goes too.
+void HHHousingForgetHouse(uint32 propId)
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    Lot const lot{ HHLotTag | propId, 0 };
+    s_plotLook.erase(lot);
+    s_hhPlots.erase(lot);
+    s_hhLotHouse.erase(lot);
+    for (char const* table : { "housing_plot_style", "housing_plot_fixture", "housing_plot_spot" })
+        CharacterDatabase.Execute("DELETE FROM {} WHERE neighborhood_id = {}", table, lot.first);
 }
 
 namespace

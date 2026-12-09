@@ -38,7 +38,10 @@
 std::string HHHousingEnter(Player* player, uint32 owner, bool builder);   // housing/housing.cpp
 struct HHPiece { uint32 entry; float x, y, z, o; };
 std::vector<std::pair<uint32, std::string>> HHExteriorStyles();
-std::vector<HHPiece> HHExterior(uint32 style, float x, float y, float z, float yaw);
+std::vector<HHPiece> HHExterior(uint32 propId, uint32 style, float x, float y, float z, float yaw);
+std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint32 style, uint32 mapId, float x, float y, float z, float yaw);
+void HHHousingSetRefresh(void (*refresh)(uint32 propId));
+void HHHousingForgetHouse(uint32 propId);
 void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door));
 void HHHousingSetBuilderCheck(bool (*check)(uint32 owner, uint32 account));
 
@@ -702,7 +705,7 @@ namespace
     }
 
     // All of a retail house's pieces, the first as `live`; a plain prop is one object.
-    std::vector<ObjectGuid> SpawnAll(Map* map, uint32 entry, float x, float y, float z, float o, uint32 phaseMask)
+    std::vector<ObjectGuid> SpawnAll(Map* map, uint32 entry, uint32 propId, float x, float y, float z, float o, uint32 phaseMask)
     {
         std::vector<ObjectGuid> out;
         if (!IsRetail(entry))
@@ -711,7 +714,7 @@ namespace
                 out.push_back(g);
             return out;
         }
-        for (HHPiece const& piece : HHExterior(entry & ~RETAIL_MARK, x, y, z, o))
+        for (HHPiece const& piece : HHExterior(propId, entry & ~RETAIL_MARK, x, y, z, o))
             if (ObjectGuid g = Spawn(map, piece.entry, piece.x, piece.y, piece.z, piece.o, phaseMask))
                 out.push_back(g);
         return out;
@@ -720,7 +723,7 @@ namespace
     void SpawnProp(Map* map, Prop& prop, uint32 phaseMask)
     {
         Despawn(map, prop);
-        std::vector<ObjectGuid> all = SpawnAll(map, prop.entry, prop.x, prop.y, prop.z, prop.o, phaseMask);
+        std::vector<ObjectGuid> all = SpawnAll(map, prop.entry, prop.id, prop.x, prop.y, prop.z, prop.o, phaseMask);
         if (all.empty())
             return;
         prop.live = all.front();
@@ -1173,7 +1176,7 @@ namespace
         Ghost& g = g_ghosts[plot->account];
         g.map = p->GetMapId();
         g.site = plot->key;
-        g.guids = SpawnAll(p->GetMap(), h->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
+        g.guids = SpawnAll(p->GetMap(), h->entry, 0, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
         g.until = g_clock + 30000;
         Ok(p, h->label + " stands here for 30 seconds.");
     }
@@ -1432,6 +1435,8 @@ namespace
             if (it->id == id)
             {
                 Despawn(p->GetMap(), *it);
+                if (IsRetail(it->entry))
+                    HHHousingForgetHouse(id);
                 site->props.erase(it);
                 DeleteProp(*site, id);
                 if (site->plot && id == site->house)
@@ -1551,6 +1556,34 @@ namespace
         return false;
     }
 
+    // The plot window changed a retail house: its pieces go up again.
+    void RespawnRetail(uint32 propId)
+    {
+        for (auto& [key, c] : g_camps)
+            for (Prop& prop : c.props)
+                if (prop.id == propId && IsRetail(prop.entry))
+                {
+                    if (Map* map = CampMap(c); map && !c.packed)
+                        SpawnProp(map, prop, 1u << c.bit);
+                    return;
+                }
+    }
+
+    // Esteria's plot window for the retail house the player picked under Arrange (builders too).
+    void OpStyle(Player* p, uint32 id)
+    {
+        Camp* site = SiteHere(p);
+        if (!site || Throttled(p))
+            return;
+        Prop* prop = FindProp(*site, id);
+        if (!prop || !IsRetail(prop->entry))
+            return Err(p, "Pick a retail house under Arrange first.");
+        std::string const error = HHHousingOpenPlot(p, prop->id, site->account, prop->entry & ~RETAIL_MARK, site->map, prop->x, prop->y,
+            prop->z, prop->o);
+        if (!error.empty())
+            Err(p, error);
+    }
+
     // The plot whose retail house this door belongs to: its owner's account.
     uint32 DoorOwner(GameObject const* door)
     {
@@ -1613,6 +1646,7 @@ namespace
         if (op == "SHOW" && a.size() > 1) return OpShow(p, a[1]);
         if (op == "SHARE" && a.size() > 2) return OpShare(p, ToUInt(a[1]), a[2]);
         if (op == "HOUSE") return OpHouse(p);
+        if (op == "STYLE" && a.size() > 1) return OpStyle(p, ToUInt(a[1]));
         if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
         Err(p, "Unknown request.");
     }
@@ -2033,6 +2067,7 @@ public:
         LoadCamps();
         HHHousingSetBuilderCheck(SharesWith);
         HHHousingSetDoorResolver(DoorOwner);
+        HHHousingSetRefresh(RespawnRetail);
     }
 
     // between map updates: safe to spawn, pay, teleport and change phases

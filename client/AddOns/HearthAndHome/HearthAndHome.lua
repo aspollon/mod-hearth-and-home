@@ -562,6 +562,10 @@ local removeBtn = PadButton("Remove", 110, -88, function()
 end, 90)
 
 local refreshBtn = PadButton("Refresh", 210, -88, function() Request("NEAR") end, 90)
+-- a retail house: Esteria's plot window (style, walls, roof, door, windows, roof spots, placement)
+PadButton("House style", 0, -116, function()
+    if HH.selectedProp then Request("STYLE", HH.selectedProp) end
+end, 110)
 
 -- ------------------------------------------------------------------ home panel
 
