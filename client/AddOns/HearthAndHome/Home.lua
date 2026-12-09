@@ -155,6 +155,17 @@ enterBtn:SetScript("OnClick", function() Request("HOUSE") end)
 local styleBtn = K.Button(plotPage, "House style", 110)
 styleBtn:SetPoint("LEFT", enterBtn, "RIGHT", 4, 0)
 styleBtn:SetScript("OnClick", function() Request("STYLE", 0) end)
+-- the plot under your feet: give it up (owner) or stop building there (builder)
+local dropHereBtn = K.Button(plotPage, "Give up this plot", 170)
+dropHereBtn:SetPoint("TOPLEFT", expandBtn, "BOTTOMLEFT", 0, -6)
+dropHereBtn:SetScript("OnClick", function()
+  local id = HH.home.herePlot or 0
+  local plot
+  for _, p in ipairs(HH.plots) do if p.id == id then plot = p end end
+  local label = plot and ((plot.zone ~= "" and plot.zone or "this plot") .. (plot.house ~= "" and (" - " .. plot.house) or "")) or "this plot"
+  local dlg = StaticPopup_Show(plot and plot.owner ~= "" and "HEARTHANDHOME_LEAVE" or "HEARTHANDHOME_RELEASE", label)
+  if dlg then dlg.data = id end
+end)
 
 local function MaterialLines(kind)
   local lines = {}
@@ -167,7 +178,7 @@ end
 
 local function RedrawPlots()
   local h = HH.home
-  buyBtn:Disable(); expandBtn:Disable(); enterBtn:Disable(); styleBtn:Disable()
+  buyBtn:Disable(); expandBtn:Disable(); enterBtn:Disable(); styleBtn:Disable(); dropHereBtn:Disable(); dropHereBtn:SetText("Give up this plot")
   if not h.enabled then
     plotStatus:SetText("|cffff6060Homes are switched off on this realm.|r")
     costText:SetText(""); hereText:SetText("")
@@ -197,7 +208,8 @@ local function RedrawPlots()
     .. ". It is yours for good, and you rest anywhere on it like in an inn.")
   if (h.herePlot or 0) == 0 and (h.plots or 0) < (h.maxPlots or 0) then buyBtn:Enable() end
   if (h.herePlot or 0) > 0 then
-    enterBtn:Enable(); styleBtn:Enable()
+    enterBtn:Enable(); styleBtn:Enable(); dropHereBtn:Enable()
+    for _, p in ipairs(HH.plots) do if p.id == h.herePlot and p.owner ~= "" then dropHereBtn:SetText("Stop building here") end end
     local text = string.format("This plot: %d yards from its middle, %d / %d pieces.", h.radius or 0, h.props or 0, h.maxProps or 0)
     if (h.expandPrice or 0) > 0 then
       text = text .. string.format("\nExpand to %d yards for %s (if the land around is free).", h.nextRadius or 0, Money(h.expandPrice))
