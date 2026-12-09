@@ -5,9 +5,9 @@
 -- and move, turn, raise), 3 Customize (style the room you stand in), 4 Cleanup (click decor to store it), 5 Layout.
 -- Everything goes through the Housing extension and the server validates every edit; the UI redraws from its answers.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 
 local TURN, ZSTEP, PICK = 15, 0.1, 2.5
 local COLS, ROWS, TILE, GAP = 3, 5, 78, 6
@@ -17,12 +17,19 @@ local RESULT = {
   [4] = "Duplicate request ignored.", [5] = "The house changed; resynced. Try again.", [6] = "Unknown decor.",
   [7] = "You have none of that decor left.", [8] = "That decor is no longer placed.", [9] = "That spot is outside your rooms.",
   [10] = "Invalid position or rotation.", [11] = "The house is full.", [12] = "Too fast; slow down.",
-  [13] = "The server did not answer.", [14] = "Unknown edit.",
+  [13] = "The server did not answer.", [14] = "Unknown edit.", [16] = "Not possible here; the chat says why.",
 }
 -- our categories and the retail category icon for each
-local CATEGORIES = { { nil, "All", "all" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
+local INDOOR_CATEGORIES = { { nil, "All", "all" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" }, { 6, "Shops", "interactive" },
   { 7, "Utility", "utility" }, { 8, "Collections", "featured" }, { 9, "Services", "storage" }, { 10, "Arcade", "interactive" } }
+-- a camp or plot: Hearth & Home's own pieces (200 camp, 201 buildings, 202 outdoor decor, 203 retail houses) and the decor
+local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" }, { 201, "Buildings", "structural" },
+  { 203, "Retail Houses", "featured" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
+  { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" } }
+local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true }
+local INDOOR_ONLY = { [6] = true, [7] = true, [8] = true, [9] = true, [10] = true }
+local CATEGORIES = INDOOR_CATEGORIES
 
 -- shop decor shows the picture of the retail piece it borrows its model from
 H.SHOP_MODEL = { [40002] = 4428, [40003] = 4422, [40004] = 16098, [40005] = 15061, [40006] = 26483, [40007] = 3985,
@@ -45,14 +52,14 @@ local catalog, state, names, fdids = {}, nil, {}, {}
 
 -- the placement ghost for a decor, turned to yaw degrees and at the piece's base scale
 local function Ghost(decorId, yaw)
-  if not EsteriaHousing_SetGhost then return end
+  if not HearthAndHome_SetGhost then return end
   local fdid = decorId and fdids[decorId] or nil
   local base = decorId and H.BASE_SCALE[decorId]
   if fdid and base then
     local half = math.rad(yaw or 0) / 2
-    EsteriaHousing_SetGhost(fdid, 0, 0, math.sin(half), math.cos(half), base)
+    HearthAndHome_SetGhost(fdid, 0, 0, math.sin(half), math.cos(half), base)
   else
-    EsteriaHousing_SetGhost(fdid, yaw)
+    HearthAndHome_SetGhost(fdid, yaw)
   end
 end
 local editing         -- decorate mode on
@@ -150,7 +157,7 @@ end
 
 -- ------------------------------------------------------------------------------------------------ top controls
 
-local controls = CreateFrame("Frame", "EsteriaHousingControls", UIParent)
+local controls = CreateFrame("Frame", "HearthAndHomeControls", UIParent)
 controls:SetSize(310, 39)
 controls:SetPoint("TOP", 0, -10)
 Drag(controls)
@@ -158,7 +165,7 @@ controls:Hide()
 local controlsBg = H.Atlas(controls:CreateTexture(nil, "BACKGROUND"), "controls-frame"); controlsBg:SetAllPoints()
 
 local function Control(key, x, size, onClick, tip)
-  local b = AtlasButton(controls, "EsteriaHousingControl" .. key, size, size, "decor-controls-" .. key .. "-default",
+  local b = AtlasButton(controls, "HearthAndHomeControl" .. key, size, size, "decor-controls-" .. key .. "-default",
     "decor-controls-" .. key .. "-active", "decor-controls-" .. key .. "-pressed")
   b:SetPoint("CENTER", controls, "CENTER", x, 0)
   b:SetScript("OnClick", onClick)
@@ -169,7 +176,7 @@ local function Control(key, x, size, onClick, tip)
   return b
 end
 
-local decorate = AtlasButton(controls, "EsteriaHousingDecorate", 68, 68, "decor-controls-decoratemode-inactive",
+local decorate = AtlasButton(controls, "HearthAndHomeDecorate", 68, 68, "decor-controls-decoratemode-inactive",
   "decor-controls-decoratemode-active", "decor-controls-decoratemode-pressed")
 decorate:SetPoint("CENTER", controls, "CENTER", 0, -4)
 decorate:SetFrameLevel(controls:GetFrameLevel() + 2)
@@ -179,9 +186,17 @@ end)
 decorate:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 local inspect = Control("inspect", -100, 30, function() H.SetEditing(true); H.SetAbility(2) end, "Select decor (Expert)")
-local houseinfo = Control("houseinfo", -64, 30, function() H.ToggleUpgrades() end, "House")
+local houseinfo = Control("houseinfo", -64, 30, function()
+  if state and state.outdoors then H.ToggleHome() else H.ToggleUpgrades() end
+end, "House")
 houseinfo:SetScript("OnEnter", function(self)
-  local layout = EsteriaHousing_GetLayout and EsteriaHousing_GetLayout()
+  if state and state.outdoors then
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:AddLine("Camp & Plots")
+    GameTooltip:AddDoubleLine("Pieces placed", state.placed .. " / " .. state.maxDecor, 1, 1, 1, 1, 0.82, 0)
+    GameTooltip:AddLine("Click for your camp, plots and builders.", 0.5, 0.8, 1); GameTooltip:Show()
+    return
+  end
+  local layout = HearthAndHome_GetLayout and HearthAndHome_GetLayout()
   GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
   GameTooltip:AddLine("Your House")
   if state then GameTooltip:AddDoubleLine("Decor placed", state.placed .. " / " .. state.maxDecor, 1, 1, 1, 1, 0.82, 0) end
@@ -190,17 +205,17 @@ houseinfo:SetScript("OnEnter", function(self)
   GameTooltip:AddLine("Click for upgrades.", 0.5, 0.8, 1)
   GameTooltip:Show()
 end)
-local settingsMenu = CreateFrame("Frame", "EsteriaHousingSettingsMenu", UIParent, "UIDropDownMenuTemplate")
+local settingsMenu = CreateFrame("Frame", "HearthAndHomeSettingsMenu", UIParent, "UIDropDownMenuTemplate")
 local settings = Control("settings", 64, 30, function()
   EasyMenu({ { text = "Housing", isTitle = true, notCheckable = true },
     { text = "Who can visit...", notCheckable = true, keepShownOnClick = true, func = function() H.ShowAccessMenu() end },
     { text = "Reset panel positions", notCheckable = true, func = function() H.ResetPositions() end } },
     settingsMenu, "cursor", 0, 0, "MENU")
 end, "Settings")
-local exit = Control("exit", 100, 30, function() EsteriaHousing_Leave() end, "Leave House")
+local exit = Control("exit", 100, 30, function() HearthAndHome_Leave() end, "Leave House")
 
 -- the decor budget, top right
-local budget = CreateFrame("Frame", "EsteriaHousingBudget", UIParent)
+local budget = CreateFrame("Frame", "HearthAndHomeBudget", UIParent)
 budget:SetSize(120, 30)
 budget:SetPoint("TOPRIGHT", -200, -12)
 Drag(budget)
@@ -218,16 +233,16 @@ budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- ------------------------------------------------------------------------------------------------ upgrades
 
 -- More floors and a larger decor budget, bought with gold (the server sets the prices and the caps).
-local upgrades = H.Panel("EsteriaHousingUpgrades", 300, 196)
+local upgrades = H.Panel("HearthAndHomeUpgrades", 300, 196)
 upgrades:SetPoint("TOP", 0, -70)
 local upgradesTitle = upgrades:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 upgradesTitle:SetPoint("TOP", 0, -10); upgradesTitle:SetText("House Upgrades")
 local upgradesClose = CreateFrame("Button", nil, upgrades, "UIPanelCloseButton")
 upgradesClose:SetPoint("TOPRIGHT", 2, 2)
-tinsert(UISpecialFrames, "EsteriaHousingUpgrades")
-StaticPopupDialogs["ESTERIA_HOUSING_UPGRADE"] = {
+tinsert(UISpecialFrames, "HearthAndHomeUpgrades")
+StaticPopupDialogs["HEARTH_AND_HOME_UPGRADE"] = {
   text = "%s", button1 = YES, button2 = NO, timeout = 0, hideOnEscape = true,
-  OnAccept = function(self, what) EsteriaHousing_Upgrade(what) end,
+  OnAccept = function(self, what) HearthAndHome_Upgrade(what) end,
 }
 local function UpgradeRow(y, icon, what)
   local row = CreateFrame("Frame", nil, upgrades)
@@ -237,7 +252,7 @@ local function UpgradeRow(y, icon, what)
   row.text:SetJustifyH("LEFT"); row.text:SetWidth(130)
   row.buy = H.Button(row, "", 110, 22); row.buy:SetPoint("RIGHT")
   row.buy:SetScript("OnClick", function(self)
-    StaticPopup_Show("ESTERIA_HOUSING_UPGRADE", self.question, nil, what) -- data: which upgrade, handed to OnAccept
+    StaticPopup_Show("HEARTH_AND_HOME_UPGRADE", self.question, nil, what) -- data: which upgrade, handed to OnAccept
   end)
   return row
 end
@@ -258,7 +273,7 @@ end
 
 function H.RedrawUpgrades()
   if not upgrades:IsShown() then return end
-  local layout = EsteriaHousing_GetLayout()
+  local layout = HearthAndHome_GetLayout()
   if not (layout and state) then return end
   SetUpgrade(floorRow, "Floors", layout.maxFloors, 15, layout.floorPrice, "+1",
     "Add a floor to your house for %s?")
@@ -268,7 +283,7 @@ function H.RedrawUpgrades()
     "Raise your room limit by " .. (layout.roomStep or 4) .. " for %s?")
 end
 upgrades:SetScript("OnShow", H.RedrawUpgrades)
-upgrades:RegisterEvent("ESTERIA_HOUSING_LAYOUT")
+upgrades:RegisterEvent("HEARTH_AND_HOME_LAYOUT")
 upgrades:RegisterEvent("PLAYER_MONEY")
 upgrades:SetScript("OnEvent", H.RedrawUpgrades)
 
@@ -278,7 +293,7 @@ end
 
 -- ------------------------------------------------------------------------------------------------ decor chest
 
-local chest = CreateFrame("Frame", "EsteriaHousingDecor", UIParent)
+local chest = CreateFrame("Frame", "HearthAndHomeDecor", UIParent)
 -- sized to its contents: a 44 px header, the tile grid, and the pager row under it
 local CHEST_W, CHEST_H = 64 + COLS * (TILE + GAP) + 8, 50 + ROWS * (TILE + GAP) + 30
 chest:SetSize(CHEST_W, CHEST_H)
@@ -301,7 +316,7 @@ nav:SetPoint("TOPLEFT", 3, -42); nav:SetPoint("BOTTOMLEFT", 3, 3); nav:SetWidth(
 local navTop = H.Atlas(chest:CreateTexture(nil, "ARTWORK"), "house-chest-nav-top-corbels", 52, 21)
 navTop:SetPoint("TOPLEFT", 3, -40)
 
-local searchBox = CreateFrame("EditBox", "EsteriaHousingDecorSearch", chest, "InputBoxTemplate")
+local searchBox = CreateFrame("EditBox", "HearthAndHomeDecorSearch", chest, "InputBoxTemplate")
 searchBox:SetSize(170, 20); searchBox:SetPoint("TOPLEFT", 20, -12); searchBox:SetAutoFocus(false)
 searchBox:SetScript("OnTextChanged", function(self) search = self:GetText():lower(); page = 0; H.RedrawDecor() end)
 searchBox:SetScript("OnEscapePressed", searchBox.ClearFocus)
@@ -313,20 +328,35 @@ searchBox:SetScript("OnEditFocusLost", function(self) if self:GetText() == "" th
 local countText = chest:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 countText:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
 
--- the category column
+-- the category column: one set inside a house, another on a camp or plot
 local tabs = {}
-for i, c in ipairs(CATEGORIES) do
-  local icon = "category-icons_" .. c[3]
-  local b = AtlasButton(chest, nil, 40, 40, icon .. "_inactive", icon .. "_active", icon .. "_pressed")
-  b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - (i - 1) * 37) -- twelve categories fit the chest's height at 37
-  b.category = c[1]
-  b:SetScript("OnClick", function() category = c[1]; page = 0; H.RedrawDecor() end)
-  b:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(c[2]); GameTooltip:Show()
-  end)
-  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  tabs[i] = b
+local function CategoryTabs(list)
+  list.buttons = {}
+  for i, c in ipairs(list) do
+    local icon = "category-icons_" .. c[3]
+    local b = AtlasButton(chest, nil, 40, 40, icon .. "_inactive", icon .. "_active", icon .. "_pressed")
+    b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - (i - 1) * 37) -- twelve categories fit the chest's height at 37
+    b.category = c[1]
+    b:SetScript("OnClick", function() category = c[1]; page = 0; H.RedrawDecor() end)
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(c[2]); GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:Hide()
+    list.buttons[i] = b
+  end
 end
+CategoryTabs(INDOOR_CATEGORIES)
+CategoryTabs(OUTDOOR_CATEGORIES)
+function H.UseCategories(outdoors)
+  local list = outdoors and OUTDOOR_CATEGORIES or INDOOR_CATEGORIES
+  if tabs == list.buttons then return end
+  for _, b in ipairs(tabs) do b:Hide() end
+  tabs = list.buttons
+  for _, b in ipairs(tabs) do b:Show() end
+  CATEGORIES, category, page = list, nil, 0
+end
+H.UseCategories(false)
 
 local function FitModel(model)
   model:SetScript("OnUpdate", function(self)
@@ -408,7 +438,9 @@ local catalogTab = TabButton("Catalog", "catalog", 170)
 local function Filtered()
   local list = {}
   for _, e in ipairs(catalog) do
-    if (tab == "catalog" and e.category ~= 6 or tab ~= "catalog" and (e.available > 0 or e.placed > 0)) and (category == nil or e.category == category) -- shops are free: storage only
+    local outdoors = state and state.outdoors
+    local fits = outdoors and not INDOOR_ONLY[e.category] or not outdoors and not OUTDOOR_ONLY[e.category]
+    if fits and (tab == "catalog" and e.category ~= 6 and not OUTDOOR_ONLY[e.category] or tab ~= "catalog" and (e.available > 0 or e.placed > 0)) and (category == nil or e.category == category) -- shops are free: storage only
       and (search == "" or e.name:lower():find(search, 1, true)) then
       list[#list + 1] = e
     end
@@ -425,7 +457,7 @@ function H.RedrawDecor()
     local e = list[page * per + i]
     t.entry = e
     if e then
-      if tab == "catalog" then
+      if tab == "catalog" or state and state.outdoors then -- on a camp or plot every piece is paid as it goes down
         t.count:SetText(Coins(e.price or 0)); t:SetAlpha(1)
       else
         t.count:SetText(e.available); t:SetAlpha(e.available > 0 and 1 or 0.45)
@@ -441,7 +473,7 @@ function H.RedrawDecor()
         if t.fdid ~= e.fileDataId then
           t.fdid = e.fileDataId
           t.model:ClearModel()
-          t.model:SetModel(EsteriaHousing_DecorModelPath and EsteriaHousing_DecorModelPath(e.fileDataId)
+          t.model:SetModel(HearthAndHome_DecorModelPath and HearthAndHome_DecorModelPath(e.fileDataId)
             or ("retail/" .. e.fileDataId .. ".m2"))
           FitModel(t.model)
         end
@@ -464,7 +496,7 @@ chest:SetScript("OnShow", H.RedrawDecor)
 
 -- ------------------------------------------------------------------------------------------------ cart
 
-local cartFrame = H.Panel("EsteriaHousingCart", 260, 120)
+local cartFrame = H.Panel("HearthAndHomeCart", 260, 120)
 cartFrame:SetPoint("BOTTOMRIGHT", -40, 160)
 local cartTitle = cartFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 cartTitle:SetPoint("TOPLEFT", 14, -12)
@@ -531,7 +563,7 @@ function H.RedrawCart()
 end
 
 purchase:SetScript("OnClick", function()
-  for _, c in ipairs(cart) do EsteriaHousing_BuyDecor(c.decorId, c.count) end
+  for _, c in ipairs(cart) do HearthAndHome_BuyDecor(c.decorId, c.count) end
   cart = {}
   tab = "storage"
   H.RedrawCart()
@@ -540,7 +572,7 @@ end)
 
 -- ------------------------------------------------------------------------------------------------ ability bar
 
-local abilityBar = CreateFrame("Frame", "EsteriaHousingAbilities", UIParent)
+local abilityBar = CreateFrame("Frame", "HearthAndHomeAbilities", UIParent)
 abilityBar:SetSize(5 * 52 + 70, 60)
 abilityBar:SetPoint("BOTTOM", 0, 120)
 Drag(abilityBar)
@@ -559,7 +591,7 @@ local ABILITIES = { { "move", "Basic", "Place decor from your storage." },
   { "layoutmode", "Layout", "Build and remove rooms." } }
 local abilityButtons = {}
 for i, a in ipairs(ABILITIES) do
-  local b = AtlasButton(abilityBar, "EsteriaHousingAbility" .. i, 46, 46, "decor-ability-" .. a[1] .. "-default",
+  local b = AtlasButton(abilityBar, "HearthAndHomeAbility" .. i, 46, 46, "decor-ability-" .. a[1] .. "-default",
     "decor-ability-" .. a[1] .. "-active", "decor-ability-" .. a[1] .. "-pressed")
   b:SetPoint("LEFT", 35 + (i - 1) * 52 + (i == 5 and 8 or 0), 0)
   local key = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); key:SetPoint("TOPLEFT", 2, -2); key:SetText(i)
@@ -575,14 +607,14 @@ local divider = H.Atlas(abilityBar:CreateTexture(nil, "ARTWORK"), "decor-ability
 
 -- beside the bar: snapping onto surfaces (retail's Snap), undo and redo
 local snapOn = true
-local snap = AtlasButton(abilityBar, "EsteriaHousingSnap", 34, 34, "decor-ability-snap-default", "decor-ability-snap-active",
+local snap = AtlasButton(abilityBar, "HearthAndHomeSnap", 34, 34, "decor-ability-snap-default", "decor-ability-snap-active",
   "decor-ability-snap-pressed")
 snap:SetPoint("LEFT", abilityBar, "RIGHT", 34, 8)
 snap:SetOn(snapOn)
 snap:SetScript("OnClick", function(self)
   snapOn = not snapOn
   self:SetOn(snapOn)
-  if EsteriaHousing_SetSurfaceSnap then EsteriaHousing_SetSurfaceSnap(snapOn) end
+  if HearthAndHome_SetSurfaceSnap then HearthAndHome_SetSurfaceSnap(snapOn) end
 end)
 snap:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine("Snap to Surfaces")
@@ -599,9 +631,9 @@ local function SmallButton(name, text, tip, onClick)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
 end
-local undoButton = SmallButton("EsteriaHousingUndoButton", "Undo", "Undo (Ctrl+Z)", function() H.Undo() end)
+local undoButton = SmallButton("HearthAndHomeUndoButton", "Undo", "Undo (Ctrl+Z)", function() H.Undo() end)
 undoButton:SetPoint("LEFT", snap, "RIGHT", 6, 9)
-local redoButton = SmallButton("EsteriaHousingRedoButton", "Redo", "Redo (Ctrl+Y)", function() H.Redo() end)
+local redoButton = SmallButton("HearthAndHomeRedoButton", "Redo", "Redo (Ctrl+Y)", function() H.Redo() end)
 redoButton:SetPoint("TOP", undoButton, "BOTTOM", 0, -2)
 divider:SetPoint("LEFT", abilityButtons[5], "LEFT", -11, 0)
 
@@ -634,10 +666,10 @@ end
 -- Places decor; when the server says where it went, then(placedId) runs (a restored piece's full transform, renumbering).
 local function RawPlace(decorId, t, after)
   local yaw = math.deg(2 * math.atan2(t[6] or 0, t[7] or 1))
-  if not EsteriaHousing_Place(decorId, t[1], t[2], t[3], yaw) then return false end
+  if not HearthAndHome_Place(decorId, t[1], t[2], t[3], yaw) then return false end
   placeWaiters[#placeWaiters + 1] = function(placedId)
     local tilted = math.abs(t[4] or 0) > 1e-4 or math.abs(t[5] or 0) > 1e-4 or math.abs((t[8] or 1) - 1) > 1e-4
-    if tilted then EsteriaHousing_Move(placedId, unpack(t)) end
+    if tilted then HearthAndHome_Move(placedId, unpack(t)) end
     if after then after(placedId) end
   end
   return true
@@ -646,7 +678,7 @@ end
 -- The editor's three edits, recorded for undo.
 function H.Move(placedId, ...)
   local d = Placed(placedId)
-  local ok = EsteriaHousing_Move(placedId, ...)
+  local ok = HearthAndHome_Move(placedId, ...)
   if ok and d then
     local args = { ... }
     local after = #args >= 8 and args or { args[1], args[2], args[3], 0, 0, math.sin(math.rad(args[4]) / 2),
@@ -668,7 +700,7 @@ end
 
 function H.Remove(placedId)
   local d = Placed(placedId)
-  local ok = EsteriaHousing_Remove(placedId)
+  local ok = HearthAndHome_Remove(placedId)
   if ok and d then Push(undo, { kind = "remove", id = placedId, decorId = d.decorId, before = TransformOf(d) }); wipe(redo) end
   return ok
 end
@@ -678,9 +710,9 @@ local function Replay(from, to, backwards)
   if not e then return Toast(backwards and "Nothing to undo." or "Nothing to redo.") end
   local function done() Push(to, e) end
   if e.kind == "move" then
-    if EsteriaHousing_Move(e.id, unpack(backwards and e.before or e.after)) then done() end
+    if HearthAndHome_Move(e.id, unpack(backwards and e.before or e.after)) then done() end
   elseif (e.kind == "place") == backwards then -- take it away: undo a place, redo a removal
-    if EsteriaHousing_Remove(e.id) then done() end
+    if HearthAndHome_Remove(e.id) then done() end
   else -- bring it back: undo a removal, redo a place
     local old = e.id
     RawPlace(e.decorId, e.kind == "place" and e.at or e.before, function(placedId) Remap(old, placedId); e.id = placedId; done() end)
@@ -702,13 +734,13 @@ local function KeyButton(name, onClick)
   b:SetScript("OnClick", onClick)
   return b
 end
-KeyButton("EsteriaHousingUndo", function() H.Undo() end)
-KeyButton("EsteriaHousingRedo", function() H.Redo() end)
-KeyButton("EsteriaHousingDuplicate", function() H.Duplicate() end)
+KeyButton("HearthAndHomeUndo", function() H.Undo() end)
+KeyButton("HearthAndHomeRedo", function() H.Redo() end)
+KeyButton("HearthAndHomeDuplicate", function() H.Duplicate() end)
 
 -- Expert: retail's submodes for the selected decor (Translate, Rotate, Scale; Gizmo.lua drags their handles), Reset
 -- and Store, above the bar.
-local expert = CreateFrame("Frame", "EsteriaHousingExpert", UIParent)
+local expert = CreateFrame("Frame", "HearthAndHomeExpert", UIParent)
 expert:SetSize(6 * 44 + 20, 72)
 expert:SetPoint("BOTTOM", abilityBar, "TOP", 0, 6)
 expert:Hide()
@@ -730,7 +762,7 @@ local EXPERT = {
 }
 local submodeButtons = {}
 for i, x in ipairs(EXPERT) do
-  local b = AtlasButton(expert, "EsteriaHousingExpert" .. x[2], 40, 40, "decor-ability-" .. x[1] .. "-default",
+  local b = AtlasButton(expert, "HearthAndHomeExpert" .. x[2], 40, 40, "decor-ability-" .. x[1] .. "-default",
     "decor-ability-" .. x[1] .. "-active", "decor-ability-" .. x[1] .. "-pressed")
   b:SetPoint("BOTTOMLEFT", 10 + (i - 1) * 44, 6)
   b:SetScript("OnClick", function()
@@ -748,10 +780,10 @@ for i, x in ipairs(EXPERT) do
   submodeButtons[i] = b
 end
 
--- Outdoors your house is selectable too: the handles move, turn and size it on its plot (EsteriaHousing_PlacePlotHouse).
+-- Outdoors your house is selectable too: the handles move, turn and size it on its plot (HearthAndHome_PlacePlotHouse).
 local function HouseTarget()
   local h = state and state.outdoors and state.house
-  if not h then return end
+  if not h or (h.reach or 0) == 0 then return end -- a camp or plot: its houses are pieces like any other
   local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
   return { placedId = "house", x = h.spotX + h.dx, y = h.spotY + h.dy, z = h.spotZ + h.dz,
     yaw = math.deg(h.spotYaw) + h.turn, scale = h.scale, yawOnly = true, minScale = 0.5, maxScale = 1.5,
@@ -760,7 +792,7 @@ local function HouseTarget()
       local far = math.sqrt(dx * dx + dy * dy)
       if far > h.reach then dx, dy = dx * h.reach / far, dy * h.reach / far end
       local turn = math.floor((math.deg(H.Gizmo.heading(q) - h.spotYaw)) % 360 + 0.5)
-      return EsteriaHousing_PlacePlotHouse(dx, dy, turn, clamp(pos[3] - h.spotZ, -15, 15), scale)
+      return HearthAndHome_PlacePlotHouse(dx, dy, turn, clamp(pos[3] - h.spotZ, -15, 15), scale)
     end }
 end
 H.HouseTarget = HouseTarget
@@ -783,7 +815,7 @@ local RedrawExpert = H.RedrawExpert
 
 -- While holding, selecting or cleaning up, a click-catcher covers the world (under every panel) so clicks act on
 -- decor instead of targeting.
-local catcher = CreateFrame("Button", "EsteriaHousingCatcher", UIParent)
+local catcher = CreateFrame("Button", "HearthAndHomeCatcher", UIParent)
 catcher:SetAllPoints(UIParent)
 catcher:SetFrameStrata("BACKGROUND")
 catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -793,9 +825,9 @@ local hint = catcher:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 hint:SetJustifyH("LEFT")
 
 local function CursorFloor()
-  local x, y, z = EsteriaHousing_GetCursorWorld()
+  local x, y, z = HearthAndHome_GetCursorWorld()
   if not x then return end
-  local _, _, pz = EsteriaHousing_GetPlayerPosition()
+  local _, _, pz = HearthAndHome_GetPlayerPosition()
   -- A ray that slips past the room's floor meets the map's ground plane; keep things at the player's floor then.
   if pz and math.abs(z - pz) > 4 then z = pz end
   return x, y, z
@@ -818,7 +850,7 @@ function H.Hold(what, which)
   holding = what
   tool = which or (what and "place")
   if what and not what.yaw then
-    local _, _, _, facing = EsteriaHousing_GetPlayerPosition()
+    local _, _, _, facing = HearthAndHome_GetPlayerPosition()
     what.yaw = math.floor(((facing or 0) + 180) / TURN + 0.5) * TURN -- face the player, on the server's 15 degree snap
   end
   -- the ghost: a see-through copy under the cursor that the click drops in place
@@ -844,7 +876,7 @@ catcher:SetScript("OnClick", function(self, button)
     return H.SetAbility(1) -- right-click leaves Expert / Cleanup
   end
   local x, y, z
-  if holding and EsteriaHousing_GetGhost then x, y, z = EsteriaHousing_GetGhost() end -- exactly where the ghost stands
+  if holding and HearthAndHome_GetGhost then x, y, z = HearthAndHome_GetGhost() end -- exactly where the ghost stands
   if not x then x, y, z = CursorFloor() end
   if not x then return Toast("Point at the floor.") end
   if tool == "place" then
@@ -920,11 +952,11 @@ end
 local function Bind(on)
   ClearOverrideBindings(abilityBar)
   if on then
-    for i = 1, 5 do SetOverrideBindingClick(abilityBar, true, tostring(i), "EsteriaHousingAbility" .. i) end
-    SetOverrideBindingClick(abilityBar, true, "CTRL-Z", "EsteriaHousingUndo")
-    SetOverrideBindingClick(abilityBar, true, "CTRL-Y", "EsteriaHousingRedo")
-    SetOverrideBindingClick(abilityBar, true, "CTRL-SHIFT-Z", "EsteriaHousingRedo")
-    SetOverrideBindingClick(abilityBar, true, "CTRL-D", "EsteriaHousingDuplicate")
+    for i = 1, 5 do SetOverrideBindingClick(abilityBar, true, tostring(i), "HearthAndHomeAbility" .. i) end
+    SetOverrideBindingClick(abilityBar, true, "CTRL-Z", "HearthAndHomeUndo")
+    SetOverrideBindingClick(abilityBar, true, "CTRL-Y", "HearthAndHomeRedo")
+    SetOverrideBindingClick(abilityBar, true, "CTRL-SHIFT-Z", "HearthAndHomeRedo")
+    SetOverrideBindingClick(abilityBar, true, "CTRL-D", "HearthAndHomeDuplicate")
   end
 end
 
@@ -933,14 +965,14 @@ function H.SetEditing(on)
   decorate:SetOn(editing)
   if editing then abilityBar:Show() else abilityBar:Hide() end
   Bind(editing)
-  if EsteriaHousing_ShowPlotBounds then EsteriaHousing_ShowPlotBounds(editing and true or false) end
+  if HearthAndHome_ShowPlotBounds then HearthAndHome_ShowPlotBounds(editing and true or false) end
   H.SetAbility(editing and ability or 1)
   H.RedrawCart()
 end
 decorate:SetScript("OnClick", function() H.SetEditing(not editing) end)
 
 function H.ResetPositions()
-  for _, f in ipairs({ controls, budget, chest, abilityBar, cartFrame, EsteriaHousingLayout }) do
+  for _, f in ipairs({ controls, budget, chest, abilityBar, cartFrame, HearthAndHomeLayout }) do
     if f then f:SetUserPlaced(false) end
   end
   ReloadUI()
@@ -961,7 +993,8 @@ local function RedrawControls()
   controls:Show()
   local owner, outdoors = state.isOwner, state.outdoors
   for _, b in ipairs({ decorate, inspect, houseinfo, settings }) do if owner then b:Show() else b:Hide() end end
-  if outdoors then houseinfo:Hide(); exit:Hide(); upgrades:Hide() else exit:Show() end -- outside: the plot, no house to leave
+  if outdoors then exit:Hide(); upgrades:Hide() else exit:Show() end -- outside: the camp or plot, no house to leave
+  if H.UseCategories then H.UseCategories(outdoors) end
   H.Atlas(controlsBg, owner and "controls-frame" or "controls-frame-guest")
   if not owner and editing then H.SetEditing(false) end
   budgetText:SetText(string.format("%d/%d", state.placed, state.maxDecor))
@@ -974,27 +1007,27 @@ end
 
 -- ------------------------------------------------------------------------------------------------ events
 
-controls:RegisterEvent("ESTERIA_HOUSING_AVAILABLE")
-controls:RegisterEvent("ESTERIA_HOUSING_CATALOG")
-controls:RegisterEvent("ESTERIA_HOUSING_STATE")
-controls:RegisterEvent("ESTERIA_HOUSING_RESULT")
+controls:RegisterEvent("HEARTH_AND_HOME_AVAILABLE")
+controls:RegisterEvent("HEARTH_AND_HOME_CATALOG")
+controls:RegisterEvent("HEARTH_AND_HOME_STATE")
+controls:RegisterEvent("HEARTH_AND_HOME_RESULT")
 controls:RegisterEvent("PLAYER_MONEY")
 controls:SetScript("OnEvent", function(self, event, result, op, placedId)
-  if event == "ESTERIA_HOUSING_CATALOG" then
-    catalog = EsteriaHousing_GetCatalog()
+  if event == "HEARTH_AND_HOME_CATALOG" then
+    catalog = HearthAndHome_GetCatalog()
     table.sort(catalog, function(a, b) return a.name < b.name end)
     for _, e in ipairs(catalog) do names[e.decorId] = e.name; fdids[e.decorId] = e.fileDataId end
-  elseif event == "ESTERIA_HOUSING_STATE" or event == "ESTERIA_HOUSING_AVAILABLE" then
-    state = EsteriaHousing_GetState()
+  elseif event == "HEARTH_AND_HOME_STATE" or event == "HEARTH_AND_HOME_AVAILABLE" then
+    state = HearthAndHome_GetState()
     local key = state and state.inHouse and (state.houseId .. (state.outdoors and "out" or "in"))
     if key ~= historyKey then historyKey = key; wipe(undo); wipe(redo); wipe(placeWaiters) end
     if not Placed(selected) and not (selected == "house" and HouseTarget()) then selected = nil end
     if holding and holding.placedId and not Placed(holding.placedId) then H.Drop() end
     RedrawControls()
-  elseif event == "ESTERIA_HOUSING_RESULT" then
+  elseif event == "HEARTH_AND_HOME_RESULT" then
     if result ~= 0 then Toast(RESULT[result] or ("Housing error " .. result))
     elseif op == 1 then selected = placedId end
-    state = EsteriaHousing_GetState()
+    state = HearthAndHome_GetState()
     if op == 1 then -- a place's ack: whoever waits for it learns where it went (or that it did not happen)
       local waiter = table.remove(placeWaiters, 1)
       if waiter and result == 0 then waiter(placedId) end
@@ -1006,9 +1039,9 @@ controls:SetScript("OnEvent", function(self, event, result, op, placedId)
   RedrawExpert()
 end)
 
-SLASH_ESTERIAHOUSING1 = "/housing"
-SlashCmdList.ESTERIAHOUSING = function()
-  if not EsteriaHousing_IsAvailable() then return Toast("Housing is off (set housingEnabled 1, and the realm must enable it).") end
-  if not Owner() then return Toast("Open the editor inside your own house.") end
+SLASH_HEARTHANDHOMEEDITOR1 = "/housing"
+SlashCmdList.HEARTHANDHOMEEDITOR = function()
+  if not HearthAndHome_IsAvailable() then return H.ToggleHome and H.ToggleHome() end
+  if not Owner() then return H.ToggleHome and H.ToggleHome() end
   H.SetEditing(not editing)
 end

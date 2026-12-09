@@ -1,11 +1,11 @@
 -- Esteria housing: Expert mode's handles, as retail's (Translate, Rotate, Scale). The extension draws them
--- (EsteriaHousing_SetGizmo); this file picks and drags them against the cursor's ray, previews the result on the ghost,
+-- (HearthAndHome_SetGizmo); this file picks and drags them against the cursor's ray, previews the result on the ghost,
 -- and sends one edit when the mouse is let go. Snaps: 0.25 yd, 15 degrees, x0.05; Shift turns snapping off.
 -- Axes are the world's (Blender's Global): X red, Y green, Z blue.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 local G = {}
 H.Gizmo = G
 
@@ -43,7 +43,7 @@ local function snap(value, step) return IsShiftKeyDown() and value or math.floor
 
 -- The cursor's ray: origin and unit direction.
 local function Ray()
-  local sx, sy, sz, ex, ey, ez = EsteriaHousing_GetCursorRay()
+  local sx, sy, sz, ex, ey, ez = HearthAndHome_GetCursorRay()
   if not sx then return end
   return { sx, sy, sz }, norm({ ex - sx, ey - sy, ez - sz })
 end
@@ -87,7 +87,7 @@ function G.Dragging() return drag ~= nil end
 function G.SetTarget(d, fdid)
   if not d then
     target, drag, hover = nil, nil, nil
-    EsteriaHousing_SetGizmo(0)
+    HearthAndHome_SetGizmo(0)
     return
   end
   if drag and target and target.placedId == d.placedId then return end -- the server echoed our own edit mid-drag
@@ -100,7 +100,7 @@ end
 -- Sends a transform for the target: its own commit, or a decor move.
 local function Commit(pos, q, scale)
   if target.commit then return target.commit(pos, q, scale) end
-  return (H.Move or EsteriaHousing_Move)(target.placedId, pos[1], pos[2], pos[3], q[1], q[2], q[3], q[4], scale)
+  return (H.Move or HearthAndHome_Move)(target.placedId, pos[1], pos[2], pos[3], q[1], q[2], q[3], q[4], scale)
 end
 
 local function Pick(o, d)
@@ -146,7 +146,7 @@ end
 
 -- Every frame while Expert mode has decor selected: hover, or the drag's preview on the ghost.
 function G.Update()
-  if not target then return EsteriaHousing_SetGizmo(0) end
+  if not target then return HearthAndHome_SetGizmo(0) end
   local o, d = Ray()
   if o then
     radius = math.max(0.8, math.min(3.0, len(sub(target.pos, o)) * 0.12))
@@ -154,15 +154,15 @@ function G.Update()
       local pos, q, scale = Dragged(o, d)
       drag.now = { pos = pos, q = q, scale = scale }
       if target.fdid then -- a preview where there is a model for one
-        EsteriaHousing_PinGhost(pos[1], pos[2], pos[3])
-        EsteriaHousing_SetGhost(target.fdid, q[1], q[2], q[3], q[4], scale * ((H.BASE_SCALE or {})[target.decorId] or 1))
+        HearthAndHome_PinGhost(pos[1], pos[2], pos[3])
+        HearthAndHome_SetGhost(target.fdid, q[1], q[2], q[3], q[4], scale * ((H.BASE_SCALE or {})[target.decorId] or 1))
       end
     else
       hover = Pick(o, d)
     end
   end
   local p = drag and drag.now and drag.now.pos or target.pos
-  EsteriaHousing_SetGizmo(mode, p[1], p[2], p[3], radius, drag and drag.axis or hover or 0, drag ~= nil)
+  HearthAndHome_SetGizmo(mode, p[1], p[2], p[3], radius, drag and drag.axis or hover or 0, drag ~= nil)
 end
 
 -- Left button down: grab the handle under the cursor. True when a handle took the click.
@@ -185,8 +185,8 @@ function G.MouseUp()
   if not drag then return false end
   local now = drag.now
   drag = nil
-  EsteriaHousing_PinGhost()
-  EsteriaHousing_SetGhost()
+  HearthAndHome_PinGhost()
+  HearthAndHome_SetGhost()
   if now then
     target.pos, target.q, target.scale = now.pos, now.q, now.scale
     if not Commit(now.pos, now.q, now.scale) then H.Toast("You can only edit your own house.") end

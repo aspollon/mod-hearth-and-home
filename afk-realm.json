@@ -1,5 +1,5 @@
 {
-  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, apply patches/core-housing.patch to a Conquest of Azeroth core and copy client/AddOns/HearthAndHome and client/AddOns/EsteriaHousing into the game's Interface\\AddOns folder: see README.md.",
+  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, apply patches/core-housing.patch to a Conquest of Azeroth core and copy client/AddOns/HearthAndHome (and the empty client/AddOns/EsteriaHousing) into the game's Interface\\AddOns folder: see README.md.",
   "client": {
     "addons": [
       "client/AddOns/HearthAndHome",

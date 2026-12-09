@@ -21,6 +21,7 @@
 #include "HousingRooms.h"
 #include "HousingRules.h"
 #include "HousingShim.h"
+#include "HearthAndHomeSites.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
 #include "Log.h"
@@ -38,6 +39,7 @@
 #include "SpellScript.h"
 #include "Spell.h"
 #include "World.h"
+#include "WorldSessionMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "DBCStores.h"
@@ -68,6 +70,7 @@ namespace
         std::string name;
         uint8 category = 0, surface = 0;
         float minScale = 1, maxScale = 1;
+        uint32 siteEntry = 0, sitePrice = 0;   // a Hearth & Home camp or plot piece (HearthAndHomeSites.h)
     };
 
     struct RoomTemplate
@@ -1181,8 +1184,11 @@ namespace
 
     constexpr float DecorMinScale = 0.5f, DecorMaxScale = 2.0f; // the catalog's range (make_slice.py writes it per decor)
 
+    void EnsureSiteCatalog();
+
     void SendHello(WorldSession* session)
     {
+        EnsureSiteCatalog();
         WorldPacket data(SMSG_HH_HOUSING_HELLO, 32);
         RoomTemplate const* room = DefaultRoom();
         data << uint16(Proto) << uint8(s_config.enabled && s_loaded && room) << uint32(0) << uint32(s_catalog.size())
@@ -1299,6 +1305,68 @@ namespace
         return {};
     }
 
+    // Hearth & Home's camp and plot pieces join the catalog once both modules have loaded; outdoors they are all there is.
+    constexpr uint32 SiteDecorBase = 0x7E000000u;
+    constexpr uint8 SiteCategoryBase = 200;
+    constexpr uint32 GoDisplayBit = 0x20000000u, WmoModelBit = 0x80000000u; // the client resolves the model from the display row
+    bool s_siteCatalog = false;
+    std::unordered_map<uint32, uint32> s_siteDecor;   // gameobject entry (or retail house mark) -> decor id
+
+    void EnsureSiteCatalog()
+    {
+        if (s_siteCatalog || !s_loaded)
+            return;
+        std::vector<HHOffer> const offers = HHSiteOffers();
+        if (offers.empty())
+            return;
+        s_siteCatalog = true;
+        uint32 next = SiteDecorBase;
+        for (HHOffer const& o : offers)
+        {
+            CatalogEntry e;
+            e.decorId = next++;
+            e.siteEntry = o.entry;
+            e.sitePrice = o.price;
+            e.name = o.name;
+            e.category = uint8(SiteCategoryBase + o.kind);
+            GameObjectTemplate const* t = o.kind == HHOfferRetail ? nullptr : sObjectMgr->GetGameObjectTemplate(o.entry);
+            e.goEntry = t ? o.entry : 0;
+            e.displayId = t ? t->displayId : 0;
+            e.fdid = o.kind == HHOfferCamp && t ? GoDisplayBit | t->displayId : t ? WmoModelBit | GoDisplayBit | t->displayId : WmoModelBit;
+            s_catalog[e.decorId] = e;
+            s_siteDecor[o.entry] = e.decorId;
+        }
+        for (auto const& [decorId, e] : s_catalog)
+            if (!e.siteEntry && e.goEntry)
+                s_siteDecor.emplace(e.goEntry, decorId);
+        LOG_INFO("module", "housing: {} Hearth & Home pieces in the catalog", offers.size());
+    }
+
+    std::unordered_map<uint32, uint32> s_siteRevision;   // site key -> edits seen, for the client's resync
+    std::unordered_map<ObjectGuid, uint32> s_siteSeen;   // player -> the site key their editor last heard about
+    uint32 s_siteWatch = 0;
+
+    void SendSiteState(Player* player, HHSite const& site)
+    {
+        uint16 const n = uint16(std::min<size_t>(site.items.size(), MaxStateEntries));
+        WorldPacket data(SMSG_HH_HOUSING_STATE, 80 + n * 44);
+        data << uint8(1) << uint8(1) << uint8(1) << site.key << s_siteRevision[site.key] << uint16(site.items.size())
+             << uint16(std::min<uint32>(site.maxProps, 0xFFFF));
+        data << (site.x - site.radius) << (site.y - site.radius) << (site.z - 40.0f)
+             << (site.x + site.radius) << (site.y + site.radius) << (site.z + 60.0f);
+        data << n;
+        for (uint16 i = 0; i < n; ++i)
+        {
+            HHSiteItem const& it = site.items[i];
+            auto const decor = s_siteDecor.find(it.entry);
+            data << uint64(it.id) << uint32(decor == s_siteDecor.end() ? 0 : decor->second) << it.x << it.y << it.z
+                 << 0.0f << 0.0f << std::sin(it.o * 0.5f) << std::cos(it.o * 0.5f) << 1.0f;
+        }
+        for (int i = 0; i < 10; ++i) // no separate plot house: a Hearth & Home house is one of the pieces
+            data << 0.0f;
+        player->SendDirectMessage(&data);
+    }
+
     void SendState(Player* player)
     {
         House const* house = HouseOfInstance(player->GetMap());
@@ -1325,6 +1393,11 @@ namespace
                  << PlotReachYd;
             player->SendDirectMessage(&data);
             return;
+        }
+        if (HHSite site; !house && HHSiteOf(player, site))
+        {
+            EnsureSiteCatalog();
+            return SendSiteState(player, site);
         }
         WorldPacket data(SMSG_HH_HOUSING_STATE, 64 + (house ? house->placed.size() * 44 : 0));
         data << uint8(house && room) << uint8(house && Builds(*house, player->GetSession()->GetAccountId())) << uint8(0)
@@ -1375,6 +1448,8 @@ namespace
     // What a decor costs at the house catalog, by category. shortcut: a price per category until decor has its own.
     uint32 DecorPrice(CatalogEntry const& e)
     {
+        if (e.siteEntry)
+            return e.sitePrice;
         static uint32 const gold[] = { 1, 5, 2, 3, 2, 4 }; // Misc Furniture Accents Lighting Nature Structural
         if (e.category == 9) // services: a trainer or auctioneer is an investment
         {
@@ -1408,7 +1483,7 @@ namespace
             CatalogEntry const& e = it->second;
             auto o = owned.find(e.decorId);
             uint16 const used = o == owned.end() ? 0 : o->second.placed;
-            uint16 const have = ServiceKindOf(e.decorId) ? uint16(used + 99) : o == owned.end() ? 0 : o->second.owned; // shops cost only decor budget
+            uint16 const have = ServiceKindOf(e.decorId) || e.siteEntry ? uint16(used + 99) : o == owned.end() ? 0 : o->second.owned; // shops cost only decor budget
             data << e.decorId << e.goEntry << e.fdid << uint16(have > used ? have - used : 0) << used << e.category
                  << e.surface << DecorPrice(e) << e.name;
         }
@@ -1432,6 +1507,72 @@ namespace
             p.decorId, p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2], p.rot[3], p.scale);
     }
 
+    // Stepping onto or off a camp or plot tells the editor, which only learns of houses from the server.
+    void WatchSites()
+    {
+        s_siteWatch = 0;
+        for (auto const& [id, session] : sWorldSessionMgr->GetAllSessions())
+        {
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!player || !player->IsInWorld() || !s_hasUi.count(session->GetAccountId()) || HouseOfInstance(player->GetMap()))
+                continue;
+            HHSite site;
+            uint32 const key = HHSiteOf(player, site) ? site.key : 0;
+            uint32& seen = s_siteSeen[player->GetGUID()];
+            if (seen != key)
+            {
+                seen = key;
+                SendState(player);
+            }
+        }
+    }
+
+    // An edit on a Hearth & Home camp or plot: its pieces are that module's props, paid in gold as they go down.
+    void SiteEdit(WorldSession* session, EsteriaHousing::Edit const& e, HHSite const& site)
+    {
+        Player* player = session->GetPlayer();
+        EditSession& state = s_editSessions[session->GetAccountId()];
+        uint32& revision = s_siteRevision[site.key];
+        if (e.seq <= state.lastSeq)
+            return SendAck(session, e.seq, DuplicateSeq, revision, e.placedId, nullptr);
+        state.lastSeq = e.seq;
+        float const yaw = std::atan2(2.0f * (e.rot[3] * e.rot[2] + e.rot[0] * e.rot[1]), 1.0f - 2.0f * (e.rot[1] * e.rot[1] + e.rot[2] * e.rot[2]));
+        std::string error;
+        uint64 placedId = e.placedId;
+        if (e.op == OpPlace)
+        {
+            auto const c = s_catalog.find(e.decorId);
+            uint32 const entry = c == s_catalog.end() ? 0 : c->second.siteEntry ? c->second.siteEntry : c->second.goEntry;
+            if (!entry)
+                return SendAck(session, e.seq, UnknownDecor, revision, e.placedId, nullptr);
+            uint32 id = 0;
+            error = HHSitePlace(player, entry, DecorPrice(c->second), e.pos[0], e.pos[1], e.pos[2], yaw, id);
+            placedId = id;
+        }
+        else if (e.op == OpMove)
+            error = HHSiteMove(player, uint32(e.placedId), e.pos[0], e.pos[1], e.pos[2], yaw);
+        else if (e.op == OpRemove)
+            error = HHSiteRemove(player, uint32(e.placedId));
+        else
+            return SendAck(session, e.seq, BadOp, revision, e.placedId, nullptr);
+        if (!error.empty())
+        {
+            ChatHandler(session).SendSysMessage(error);
+            return SendAck(session, e.seq, SiteRefused, revision, e.placedId, nullptr);
+        }
+        EsteriaHousing::Final out;
+        if (e.op != OpRemove)
+        {
+            for (int i = 0; i < 3; ++i) out.pos[i] = e.pos[i];
+            out.yaw = yaw;
+            out.rot[2] = std::sin(yaw * 0.5f);
+            out.rot[3] = std::cos(yaw * 0.5f);
+        }
+        SendAck(session, e.seq, Ok, ++revision, placedId, &out);
+        if (HHSite now; HHSiteOf(player, now))
+            SendSiteState(player, now);
+    }
+
     void HandleEdit(WorldSession* session, WorldPacket& packet)
     {
         EsteriaHousing::Edit e;
@@ -1450,6 +1591,11 @@ namespace
         {
             OwnPlot const own = OnOwnPlot(player);
             house = own.house; plot = own.plot; hood = own.hood;
+        }
+        if (HHSite site; !house && player && s_config.enabled && HHSiteOf(player, site))
+        {
+            EnsureSiteCatalog();
+            return SiteEdit(session, e, site);
         }
         bool const outdoors = plot != nullptr;
         std::map<uint64, Placed>* decor = house ? (outdoors ? &house->outdoor[hood] : &house->placed) : nullptr;
@@ -1759,7 +1905,7 @@ namespace
         auto& owned = s_owned[account];
         for (auto const& [decorId, entry] : s_catalog)
         {
-            if (entry.category == 9) // services are bought
+            if (entry.category == 9 || entry.siteEntry) // services are bought; camp and plot pieces are paid when placed
                 continue;
             Owned& o = owned[decorId];
             if (o.owned >= s_config.starterQuantity)
@@ -3349,7 +3495,7 @@ namespace
             auto entry = s_catalog.find(decorId);
             uint32 const price = entry == s_catalog.end() ? 0 : DecorPrice(entry->second) * count; // at most 100 x 5 g
             Owned& o = s_owned[account][decorId];
-            if (entry == s_catalog.end() || count < 1 || count > 100 || o.owned + count > 1000)
+            if (entry == s_catalog.end() || entry->second.siteEntry || count < 1 || count > 100 || o.owned + count > 1000)
                 error = "That decor cannot be bought.";
             else if (!player->HasEnoughMoney(price))
                 error = "You cannot afford that.";
@@ -3748,6 +3894,8 @@ namespace
             }
             if (s_loaded)
                 TrainingTick(diff);
+            if (s_config.enabled && s_loaded && (s_siteWatch += diff) >= 1000)
+                WatchSites();
             for (auto it = s_catalogDue.begin(); it != s_catalogDue.end();)
             {
                 if (it->second > diff)

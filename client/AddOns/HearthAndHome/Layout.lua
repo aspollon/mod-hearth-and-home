@@ -3,9 +3,9 @@
 -- opens its menu: wall, floor and ceiling style, and the ceiling on or off. A stairwell leads up to the next floor; the
 -- floor below shows faintly under the one shown.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 
 local CANVAS, PLUS, PLUS_GAP = 380, 16, 1 -- the "+" sits PLUS_GAP px outside its wall
 local PARTS = { { 1, "Walls", "wallTheme" }, { 2, "Floor", "floorTheme" }, { 3, "Ceiling", "ceilingTheme" } }
@@ -38,7 +38,7 @@ local function MenuIcon(item, name)
   return item
 end
 
-local f = H.Panel("EsteriaHousingLayout", CANVAS + 24 + 110, CANVAS + 80)
+local f = H.Panel("HearthAndHomeLayout", CANVAS + 24 + 110, CANVAS + 80)
 f:SetPoint("CENTER", -80, 40)
 local roomLimit = H.Atlas(f:CreateTexture(nil, "OVERLAY"), "house-room-limit-icon", 16, 16)
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -57,14 +57,14 @@ north:SetPoint("TOPRIGHT", -6, -4); north:SetText("North")
 
 local remove = H.Button(f, "Remove Newest Room", 170, 22)
 remove:SetPoint("BOTTOM", -55, 10)
-StaticPopupDialogs["ESTERIA_HOUSING_REMOVE_ROOM"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_REMOVE_ROOM"] = {
   text = "Remove the newest room? Its decor must be stored first, and its price is not refunded.",
   button1 = YES, button2 = NO, timeout = 0, hideOnEscape = true,
-  OnAccept = function() EsteriaHousing_RemoveRoom() end,
+  OnAccept = function() HearthAndHome_RemoveRoom() end,
 }
-remove:SetScript("OnClick", function() StaticPopup_Show("ESTERIA_HOUSING_REMOVE_ROOM") end)
+remove:SetScript("OnClick", function() StaticPopup_Show("HEARTH_AND_HOME_REMOVE_ROOM") end)
 
-local menu = CreateFrame("Frame", "EsteriaHousingLayoutMenu", UIParent, "UIDropDownMenuTemplate")
+local menu = CreateFrame("Frame", "HearthAndHomeLayoutMenu", UIParent, "UIDropDownMenuTemplate")
 
 -- the floor list to the right of the blueprint, highest floor on top, as retail's layout editor stacks them
 local floors = CreateFrame("Frame", nil, f)
@@ -110,8 +110,8 @@ end
 
 -- the floor the player stands on, from the house's lowest point (the state's bounds start 0.5 yd under that floor)
 local function PlayerFloor()
-  local state = EsteriaHousing_GetState()
-  local _, _, z = EsteriaHousing_GetPlayerPosition()
+  local state = HearthAndHome_GetState()
+  local _, _, z = HearthAndHome_GetPlayerPosition()
   if not (state and state.minZ and z) then return 0 end
   local ground = state.minZ + 0.5 - LowestLevel() * LEVEL
   return math.max(MIN_LEVEL, math.min(MAX_LEVEL, math.floor((z - ground + 2) / LEVEL)))
@@ -145,18 +145,18 @@ local function RoomMenu(index)
     local styles = {}
     for _, t in ipairs(layout.themes) do
       styles[#styles + 1] = { text = t.name, checked = room[part[3]] == t.id,
-        func = function() EsteriaHousing_StyleRoom(index - 1, part[1], t.id); CloseDropDownMenus() end }
+        func = function() HearthAndHome_StyleRoom(index - 1, part[1], t.id); CloseDropDownMenus() end }
     end
     items[#items + 1] = { text = string.format("%s: |cffffd100%s|r", part[2], ThemeName(room[part[3]])), hasArrow = true,
       notCheckable = true, menuList = styles }
   end
   items[#items + 1] = { text = room.ceilingHidden and "Show Ceiling" or "Hide Ceiling", notCheckable = true,
-    func = function() EsteriaHousing_SetCeilingHidden(index - 1, not room.ceilingHidden) end }
+    func = function() HearthAndHome_SetCeilingHidden(index - 1, not room.ceilingHidden) end }
   if room.kind == STAIRWELL_TOP and room.level < (layout.maxFloors or 4) - 1 then
     local stairs = layout.kinds[10]
     local price = stairs and stairs.price or 0
     items[#items + 1] = { notCheckable = true, disabled = GetMoney() < price,
-      text = "Extend Stairs Up  " .. GetCoinTextureString(price), func = function() EsteriaHousing_StairsUp(index - 1) end }
+      text = "Extend Stairs Up  " .. GetCoinTextureString(price), func = function() HearthAndHome_StairsUp(index - 1) end }
   end
   return items
 end
@@ -171,7 +171,7 @@ local function BuildMenu(socket)
       items[#items + 1] = MenuIcon({ notCheckable = true, disabled = not afford,
         text = string.format("%s  |cffa0a0a0%dx%d|r  %s", kind.name, kind.sizeX, kind.sizeY, GetCoinTextureString(kind.price)),
         func = function()
-          if not EsteriaHousing_AddRoom(socket.room, socket.piece, id) then H.Toast("You can only edit your own house.") end
+          if not HearthAndHome_AddRoom(socket.room, socket.piece, id) then H.Toast("You can only edit your own house.") end
         end }, ROOM_ICONS[id % 1000])
     end
   end
@@ -225,7 +225,7 @@ end
 
 function H.RedrawLayout()
   if not f:IsShown() then return end
-  layout = EsteriaHousing_GetLayout()
+  layout = HearthAndHome_GetLayout()
   for _, r in ipairs(rects) do r:Hide() end
   for _, b in ipairs(plusses) do b:Hide() end
   if not layout then count:SetText("Waiting for the house..."); return end
@@ -321,7 +321,7 @@ f:SetScript("OnUpdate", function(self, elapsed)
   self.wait = (self.wait or 0) + elapsed
   if self.wait < 0.1 or not layout then return end
   self.wait = 0
-  local x, y, _, facing = EsteriaHousing_GetPlayerPosition()
+  local x, y, _, facing = HearthAndHome_GetPlayerPosition()
   if not x or PlayerFloor() ~= floor then return player:Hide() end
   local px, py = ToCanvas(x - layout.originX, y - layout.originY)
   player:ClearAllPoints(); player:SetPoint("CENTER", canvas, "BOTTOMLEFT", px, py)
@@ -330,18 +330,18 @@ f:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 f:SetScript("OnShow", function() floor = PlayerFloor(); H.RedrawLayout() end)
-f:SetScript("OnHide", function() CloseDropDownMenus(); StaticPopup_Hide("ESTERIA_HOUSING_REMOVE_ROOM") end)
-f:RegisterEvent("ESTERIA_HOUSING_LAYOUT")
+f:SetScript("OnHide", function() CloseDropDownMenus(); StaticPopup_Hide("HEARTH_AND_HOME_REMOVE_ROOM") end)
+f:RegisterEvent("HEARTH_AND_HOME_LAYOUT")
 f:RegisterEvent("PLAYER_MONEY")
 f:SetScript("OnEvent", function(self, event)
-  if event == "ESTERIA_HOUSING_LAYOUT" then CloseDropDownMenus() end -- a new layout makes an open menu stale
+  if event == "HEARTH_AND_HOME_LAYOUT" then CloseDropDownMenus() end -- a new layout makes an open menu stale
   H.RedrawLayout()
 end)
 
 -- Customize (ability 3): the style menu of the room the player stands in.
 function H.CustomizeHere()
-  layout = EsteriaHousing_GetLayout()
-  local x, y = EsteriaHousing_GetPlayerPosition()
+  layout = HearthAndHome_GetLayout()
+  local x, y = HearthAndHome_GetPlayerPosition()
   if not (layout and x) then return end
   local level, dx, dy = PlayerFloor(), x - layout.originX, y - layout.originY
   for i, room in ipairs(layout.rooms) do

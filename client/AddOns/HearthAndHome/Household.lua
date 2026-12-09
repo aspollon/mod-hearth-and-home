@@ -1,14 +1,14 @@
 -- Esteria housing: household services (the spec's section 5). Two windows in the look of the other housing windows
 -- (Adventure.lua's H.Kit): a service's (innkeeper, bank, mailbox, repairs, auctioneer, trainers, crafting stations), and
--- a storage chest's. Commands start with "col\t" (EsteriaHousing_Commerce); the answers are "service" and "storage"
+-- a storage chest's. Commands start with "col\t" (HearthAndHome_Commerce); the answers are "service" and "storage"
 -- records (mod-esteria-housing HousingHousehold.inc). The bank, mail, auction house and trainer frames are the game's own.
 
-if not EsteriaHousing_IsAvailable or not EsteriaHousingUI or not EsteriaHousingUI.Kit then return end
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable or not HearthAndHomeUI or not HearthAndHomeUI.Kit then return end
+local H = HearthAndHomeUI
 local K = H.Kit
 local Fields, Num, Show, LINE_H, BOX_TOP = K.Fields, K.Num, K.Show, K.LINE_H, K.BOX_TOP
 
-local function Send(verb, placed, ...) EsteriaHousing_Commerce(strjoin("\t", "col", verb, placed or "0", ...)) end
+local function Send(verb, placed, ...) HearthAndHome_Commerce(strjoin("\t", "col", verb, placed or "0", ...)) end
 local function Clean(text) return ((text or ""):gsub("[\t\n|]", " ")) end
 local function Quality(name, q)
   local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[Num(q)]
@@ -39,7 +39,7 @@ local KIND_NAME = { [17] = "Innkeeper", [18] = "Banker", [19] = "Bank", [20] = "
   [23] = "Repairs", [24] = "Auctioneer", [25] = "Storage", [26] = "Crafting Station", [27] = "Trainer" }
 local INNKEEPER, AUCTIONEER = 17, 24
 
-StaticPopupDialogs["ESTERIA_HOUSING_SERVICE_CONFIRM"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_SERVICE_CONFIRM"] = {
   text = "%s", button1 = ACCEPT, button2 = CANCEL, timeout = 0, whileDead = false, hideOnEscape = true, hasMoneyFrame = 1,
   OnAccept = function(self) if self.data then Send(self.data.verb, self.data.placed) end end,
 }
@@ -72,7 +72,7 @@ local function ServiceBody(page, onUse)
         b:SetText(a.money > 0 and (a.label .. "  " .. Coins(a.money)) or a.label)
         b:SetScript("OnClick", function()
           if a.confirm ~= "" then
-            local d = StaticPopup_Show("ESTERIA_HOUSING_SERVICE_CONFIRM", a.confirm)
+            local d = StaticPopup_Show("HEARTH_AND_HOME_SERVICE_CONFIRM", a.confirm)
             if d then
               d.data = { verb = "sv" .. a.verb, placed = svc.placed }
               if a.money > 0 then MoneyFrame_Update(d.moneyFrame, a.money) else d.moneyFrame:Hide() end
@@ -131,7 +131,7 @@ end
 
 -- The service window: what a visitor sees, and the owner's for the services that are no character (a vault, a mailbox,
 -- a repair bench, a station). A character the owner dresses opens the character window instead (Collections.lua).
-local S = K.Window("EsteriaHousingService", 380, 470, "Interface\\Icons\\INV_Misc_Rune_01")
+local S = K.Window("HearthAndHomeService", 380, 470, "Interface\\Icons\\INV_Misc_Rune_01")
 S:SetPoint("LEFT", 60, 40)
 local current
 local sbox = K.Inset(S, BOX_TOP, 16)
@@ -172,13 +172,13 @@ local function ReadService(lines)
   S.note:SetText(svc.message ~= "" and svc.message or (svc.owner and "Yours. Settings are on the second tab." or ""))
   fillBody(svc, info, costs, actions)
   fillSettings(svc)
-  if not S:IsShown() then S:PickTab(1, { true, svc.owner }) else Show(_G["EsteriaHousingServiceTab2"], svc.owner) end
+  if not S:IsShown() then S:PickTab(1, { true, svc.owner }) else Show(_G["HearthAndHomeServiceTab2"], svc.owner) end
   S:Show()
 end
 
 -- ------------------------------------------------------------------------------------------------ storage chests
 
-local W = K.Window("EsteriaHousingStorage", 380, 470, "Interface\\Icons\\INV_Box_02")
+local W = K.Window("HearthAndHomeStorage", 380, 470, "Interface\\Icons\\INV_Box_02")
 W:SetPoint("LEFT", 60, 40)
 local chest
 local box = K.Inset(W, BOX_TOP, 16)
@@ -246,16 +246,16 @@ local function ReadStorage(lines)
   if not chestNameBox:HasFocus() then chestNameBox:SetText(chest.name) end
   takeButton:Set(chest.take); putButton:Set(chest.put)
   if not W:IsShown() then W:PickTab(1, chest.shown) else
-    for i = 1, 4 do Show(_G["EsteriaHousingStorageTab" .. i], chest.shown[i]) end
+    for i = 1, 4 do Show(_G["HearthAndHomeStorageTab" .. i], chest.shown[i]) end
   end
   W:Show()
 end
 
 local listener = CreateFrame("Frame")
-listener:RegisterEvent("ESTERIA_HOUSING_COMMERCE")
+listener:RegisterEvent("HEARTH_AND_HOME_COMMERCE")
 listener:SetScript("OnEvent", function()
   local lines = {}
-  for line in EsteriaHousing_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
+  for line in HearthAndHome_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
   local kind = lines[1] and lines[1]:match("^[^\t]+")
   if kind == "storage" then ReadStorage(lines) elseif kind == "service" then ReadService(lines) end
 end)

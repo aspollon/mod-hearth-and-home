@@ -214,6 +214,7 @@ namespace EsteriaHousingWire
         Internal = 13,
         BadOp = 14,
         ShopHasStock = 15, // removing a shop (merchant, case, shelf, rack, counter) that still has items for sale
+        SiteRefused = 16,  // a Hearth & Home camp or plot said no; the reason went to the chat
     };
 
     enum Category : uint8_t

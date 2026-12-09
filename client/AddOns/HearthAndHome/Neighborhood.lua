@@ -5,17 +5,17 @@
 -- DragonUI's strip owns NeighborhoodMicroButton (Addons/EsteriaShell/esteria_microbuttons.lua); without DragonUI this
 -- file adds one to the stock micro bar.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 
 local W, HEIGHT, ROWS, ROW_H = 470, 520, 8, 34
 local BOX_TOP, LIST_TOP = -136, -170 -- the inset the tabs stand on, and its first row
 local MAPS = { [0] = "Founder's Point", [1] = "Razorwind Shores" }
 
-local f = H.Panel("EsteriaHousingNeighborhoodFrame", W, HEIGHT)
+local f = H.Panel("HearthAndHomeNeighborhoodFrame", W, HEIGHT)
 f:SetPoint("CENTER", 0, 40)
-tinsert(UISpecialFrames, "EsteriaHousingNeighborhoodFrame")
+tinsert(UISpecialFrames, "HearthAndHomeNeighborhoodFrame")
 
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 title:SetPoint("TOP", 0, -9); title:SetText("Neighborhood")
@@ -31,7 +31,7 @@ local hoodTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 hoodTitle:SetPoint("TOPLEFT", hoodIcon, "TOPRIGHT", 10, -2); hoodTitle:SetWidth(W - 210); hoodTitle:SetJustifyH("LEFT")
 local hoodBody = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 hoodBody:SetPoint("TOPLEFT", hoodTitle, "BOTTOMLEFT", 0, -4); hoodBody:SetWidth(W - 210); hoodBody:SetJustifyH("LEFT")
-local travel = CreateFrame("Button", "EsteriaHousingNeighborhoodTravel", f, "UIPanelButtonTemplate")
+local travel = CreateFrame("Button", "HearthAndHomeNeighborhoodTravel", f, "UIPanelButtonTemplate")
 travel:SetSize(100, 22); travel:SetPoint("TOPRIGHT", -20, -58)
 travel:SetScript("OnEnter", function(self)
   if not info then return end
@@ -41,11 +41,11 @@ travel:SetScript("OnEnter", function(self)
 end)
 travel:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- every character owns a garrison (mod-esteria-garrison grants it at login); this opens its landing page
-local garrison = CreateFrame("Button", "EsteriaHousingNeighborhoodGarrison", f, "UIPanelButtonTemplate")
+local garrison = CreateFrame("Button", "HearthAndHomeNeighborhoodGarrison", f, "UIPanelButtonTemplate")
 garrison:SetSize(100, 20); garrison:SetPoint("TOP", travel, "BOTTOM", 0, -4); garrison:SetText("Garrison")
 garrison:SetScript("OnClick", function()
   local open = SlashCmdList["ESTERIA_GARRISON_LANDING"]
-  if open then f:Hide(); open() else UIErrorsFrame:AddMessage("The Esteria Garrison addon is not loaded.", 1, 0.3, 0.3) end
+  if open then f:Hide(); open() else UIErrorsFrame:AddMessage("Garrisons are not available on this realm.", 1, 0.3, 0.3) end
 end)
 garrison:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -80,7 +80,7 @@ local rows = {}
 local Redraw
 
 for i, t in ipairs(TABS) do
-  local b = CreateFrame("Button", "EsteriaHousingNeighborhoodFrameTab" .. i, f, "OptionsFrameTabButtonTemplate")
+  local b = CreateFrame("Button", "HearthAndHomeNeighborhoodFrameTab" .. i, f, "OptionsFrameTabButtonTemplate")
   b:SetID(i); b:SetText(t[2])
   if i == 1 then b:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 6, -2)
   else b:SetPoint("LEFT", tabButtons[TABS[i - 1][1]], "RIGHT", -14, 0) end
@@ -98,18 +98,18 @@ for i = 1, ROWS do
   row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 4, 0)
   row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   row.label:SetPoint("LEFT", row.icon, "RIGHT", 8, 0); row.label:SetWidth(W - 210); row.label:SetJustifyH("LEFT")
-  row.go = CreateFrame("Button", "EsteriaHousingNeighborhoodGo" .. i, row, "UIPanelButtonTemplate")
+  row.go = CreateFrame("Button", "HearthAndHomeNeighborhoodGo" .. i, row, "UIPanelButtonTemplate")
   row.go:SetSize(64, 22); row.go:SetPoint("RIGHT", -4, 0)
   row.go:SetScript("OnClick", function() if row.onGo then row.onGo(row.go) end end)
-  row.extra = CreateFrame("Button", "EsteriaHousingNeighborhoodExtra" .. i, row, "UIPanelButtonTemplate")
+  row.extra = CreateFrame("Button", "HearthAndHomeNeighborhoodExtra" .. i, row, "UIPanelButtonTemplate")
   row.extra:SetSize(76, 22); row.extra:SetPoint("RIGHT", row.go, "LEFT", -4, 0)
   row.extra:SetScript("OnClick", function() if row.onExtra then row.onExtra(row.extra) end end)
   rows[i] = row
 end
 
-local prev = CreateFrame("Button", "EsteriaHousingNeighborhoodPrev", f, "UIPanelButtonTemplate")
+local prev = CreateFrame("Button", "HearthAndHomeNeighborhoodPrev", f, "UIPanelButtonTemplate")
 prev:SetSize(76, 22); prev:SetPoint("BOTTOMLEFT", 16, 14); prev:SetText("Previous")
-local nextPage = CreateFrame("Button", "EsteriaHousingNeighborhoodNext", f, "UIPanelButtonTemplate")
+local nextPage = CreateFrame("Button", "HearthAndHomeNeighborhoodNext", f, "UIPanelButtonTemplate")
 nextPage:SetSize(76, 22); nextPage:SetPoint("BOTTOMRIGHT", -16, 14); nextPage:SetText("Next")
 local pageText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 pageText:SetPoint("BOTTOM", 0, 20)
@@ -129,7 +129,7 @@ local function Setting(i, buttonText)
 end
 local inviteLine = Setting(1, "Invite")
 inviteLine.label:SetWidth(110)
-local inviteBox = CreateFrame("EditBox", "EsteriaHousingInviteName", inviteLine, "InputBoxTemplate")
+local inviteBox = CreateFrame("EditBox", "HearthAndHomeInviteName", inviteLine, "InputBoxTemplate")
 inviteBox:SetSize(150, 20); inviteBox:SetPoint("RIGHT", inviteLine.button, "LEFT", -10, 0)
 inviteBox:SetAutoFocus(false); inviteBox:SetMaxLetters(12)
 local inviteButton = inviteLine.button
@@ -160,12 +160,12 @@ local CHOICES = {
   { map = 1, name = "Razorwind Shores", art = "Interface\\Glues\\LoadingScreens\\LoadScreenRazorwindShores",
     text = "Red canyons, hot springs and a windswept shore on the Horde side of the sea." },
 }
-StaticPopupDialogs["ESTERIA_HOUSING_CHOOSE_HOOD"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_CHOOSE_HOOD"] = {
   text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
-  OnAccept = function(self, map) if info then EsteriaHousing_MoveNeighborhood(info.id, map) end end,
+  OnAccept = function(self, map) if info then HearthAndHome_MoveNeighborhood(info.id, map) end end,
 }
 for i, c in ipairs(CHOICES) do
-  local card = CreateFrame("Button", "EsteriaHousingChoose" .. i, chooser)
+  local card = CreateFrame("Button", "HearthAndHomeChoose" .. i, chooser)
   card:SetSize((W - 60) / 2, 300); card:SetPoint("TOP", (i == 1 and -1 or 1) * ((W - 60) / 4 + 6), -70)
   card:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
     insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -177,10 +177,10 @@ for i, c in ipairs(CHOICES) do
   name:SetPoint("TOP", art, "BOTTOM", 0, -10); name:SetText(c.name)
   local text = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   text:SetPoint("TOP", name, "BOTTOM", 0, -6); text:SetWidth((W - 60) / 2 - 20); text:SetText(c.text)
-  local pick = CreateFrame("Button", "EsteriaHousingChoosePick" .. i, card, "UIPanelButtonTemplate")
+  local pick = CreateFrame("Button", "HearthAndHomeChoosePick" .. i, card, "UIPanelButtonTemplate")
   pick:SetSize(120, 24); pick:SetPoint("BOTTOM", 0, 12); pick:SetText("Live Here")
   local function Choose()
-    local dialog = StaticPopup_Show("ESTERIA_HOUSING_CHOOSE_HOOD", "Make " .. c.name .. " your account's neighborhood?")
+    local dialog = StaticPopup_Show("HEARTH_AND_HOME_CHOOSE_HOOD", "Make " .. c.name .. " your account's neighborhood?")
     if dialog then dialog.data = c.map end
   end
   pick:SetScript("OnClick", Choose)
@@ -188,7 +188,7 @@ for i, c in ipairs(CHOICES) do
   card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 end
 function H.ShowChooser() chooser:Show(); place:SetText("") end
-function H.HideChooser() chooser:Hide(); StaticPopup_Hide("ESTERIA_HOUSING_CHOOSE_HOOD") end
+function H.HideChooser() chooser:Hide(); StaticPopup_Hide("HEARTH_AND_HOME_CHOOSE_HOOD") end
 
 -- Why the server would refuse travel right now (TravelBlock in mod_esteria_housing.cpp), so the buttons can say so first.
 local function Blocked()
@@ -204,7 +204,7 @@ local function SetEnabled(button, on)
   if on then button:Enable() else button:Disable() end
 end
 
-local menu = CreateFrame("Frame", "EsteriaHousingAccessMenu", UIParent, "UIDropDownMenuTemplate")
+local menu = CreateFrame("Frame", "HearthAndHomeAccessMenu", UIParent, "UIDropDownMenuTemplate")
 
 -- ------------------------------------------------------------------------------------------------ who may visit
 
@@ -229,13 +229,13 @@ end
 -- at once and sends out visitors who no longer may stay.
 function H.ShowAccessMenu(anchor, house)
   if not house then
-    local state = EsteriaHousing_GetState()
+    local state = HearthAndHome_GetState()
     house = state and state.inHouse and state.isOwner and state.houseId or nil
   end
   local home = info and (house and HomeOf(house) or info.homes[1])
   if not home then
     accessWanted = { anchor or "cursor", house }
-    return EsteriaHousing_RequestNeighborhood()
+    return HearthAndHome_RequestNeighborhood()
   end
   accessWanted = nil
   local now = {}
@@ -245,7 +245,7 @@ function H.ShowAccessMenu(anchor, house)
     local key = a[1]
     items[#items + 1] = { text = a[2], checked = now[key], keepShownOnClick = true, func = function()
       now[key] = not now[key]
-      EsteriaHousing_SetHouseAccess(home.house, now.party, now.friends, now.guild, now.everyone)
+      HearthAndHome_SetHouseAccess(home.house, now.party, now.friends, now.guild, now.everyone)
     end }
   end
   EasyMenu(items, menu, anchor or "cursor", 0, 0, "MENU")
@@ -253,13 +253,13 @@ end
 
 -- ------------------------------------------------------------------------------------------------ dialogs
 
-StaticPopupDialogs["ESTERIA_HOUSING_MOVE_HOOD"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_MOVE_HOOD"] = {
   text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
-  OnAccept = function(self, data) EsteriaHousing_MoveNeighborhood(data.hood, data.map) end,
+  OnAccept = function(self, data) HearthAndHome_MoveNeighborhood(data.hood, data.map) end,
 }
-StaticPopupDialogs["ESTERIA_HOUSING_BUY_GUILD_HOOD"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_BUY_GUILD_HOOD"] = {
   text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
-  OnAccept = function(self, map) EsteriaHousing_BuyGuildNeighborhood(map) end,
+  OnAccept = function(self, map) HearthAndHome_BuyGuildNeighborhood(map) end,
 }
 
 local function Ask(which, text, data)
@@ -269,7 +269,7 @@ end
 
 inviteButton:SetScript("OnClick", function()
   local name = strtrim(inviteBox:GetText() or "")
-  if info and name ~= "" then EsteriaHousing_Invite(info.id, name); inviteBox:SetText(""); inviteBox:ClearFocus() end
+  if info and name ~= "" then HearthAndHome_Invite(info.id, name); inviteBox:SetText(""); inviteBox:ClearFocus() end
 end)
 inviteBox:SetScript("OnEnterPressed", function() inviteButton:Click() end)
 inviteBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -277,7 +277,7 @@ inviteBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 moveButton:SetScript("OnClick", function()
   if not info then return end
   local to = 1 - info.map
-  Ask("ESTERIA_HOUSING_MOVE_HOOD", string.format("Move %s to %s?\n\nEvery house keeps its plot number and stands on that " ..
+  Ask("HEARTH_AND_HOME_MOVE_HOOD", string.format("Move %s to %s?\n\nEvery house keeps its plot number and stands on that " ..
     "plot's spot there; the decor in each yard goes back to storage, and everyone inside leaves.", info.name, MAPS[to]),
     { hood = info.id, map = to })
 end)
@@ -288,7 +288,7 @@ guildButton:SetScript("OnClick", function(self)
   local items = { { text = "Guild Neighborhood", isTitle = true, notCheckable = true } }
   for map = 0, 1 do
     items[#items + 1] = { text = MAPS[map], notCheckable = true, func = function()
-      Ask("ESTERIA_HOUSING_BUY_GUILD_HOOD", string.format("Buy a guild neighborhood at %s for %s from the guild bank?",
+      Ask("HEARTH_AND_HOME_BUY_GUILD_HOOD", string.format("Buy a guild neighborhood at %s for %s from the guild bank?",
         MAPS[map], GetCoinTextureString(g.price)), map)
     end }
   end
@@ -306,7 +306,7 @@ ranksButton:SetScript("OnClick", function(self)
     for _, right in ipairs({ { "buy", "Buy plots" }, { "invite", "Invite visitors" }, { "manage", "Manage the neighborhood" } }) do
       sub[#sub + 1] = { text = right[2], checked = now[right[1]], keepShownOnClick = true, func = function()
         now[right[1]] = not now[right[1]]
-        EsteriaHousing_SetGuildRankRights(rank, now.buy, now.invite, now.manage)
+        HearthAndHome_SetGuildRankRights(rank, now.buy, now.invite, now.manage)
       end }
     end
     items[#items + 1] = { text = GuildControlGetRankName(rank + 1) or ("Rank " .. rank), notCheckable = true, hasArrow = true,
@@ -325,7 +325,7 @@ local PLOT_LOOK = {
 local ROLE_TEXT = { own = "|cff40ff40Yours|r", member = "|cff80c0ffInvited|r", guild = "|cffffd100Your guild's|r",
   visit = "Visiting" }
 
-local function GoPlot(hood, plot) return function() EsteriaHousing_TravelPlot(hood, plot) end end
+local function GoPlot(hood, plot) return function() HearthAndHome_TravelPlot(hood, plot) end end
 
 -- each row: { icon, text, go = { label, fn, enabled }, extra = { label, fn } }
 local function ListFor(blocked)
@@ -351,13 +351,13 @@ local function ListFor(blocked)
         text = string.format("|cff40ff40House %d|r  |cffffd100%s|r%s\n|cffb0b0b0%s, %d/%d decor, visitors: %s|r", h.house, where,
           home and "  |cff80c0ff(Home)|r" or "", Plural(h.rooms, "room"), h.placed, h.maxDecor, VisitorText(h.access)),
         go = h.hood > 0 and { "Go", GoPlot(h.hood, h.plot), not blocked }
-          or { "Enter", function() EsteriaHousing_EnterHouse(h.house) end, not blocked },
+          or { "Enter", function() HearthAndHome_EnterHouse(h.house) end, not blocked },
         -- who may visit, and whether Teleport: Home and Portal: Home lead here
         extra = { "Options", function(b)
           EasyMenu({ { text = "House " .. h.house, isTitle = true, notCheckable = true },
             { text = "Who can visit...", notCheckable = true, func = function() H.ShowAccessMenu(b, h.house) end },
             { text = "Teleport: Home leads here", checked = home, func = function()
-              EsteriaHousing_Commerce(table.concat({ "adv", "home", h.house, h.hood }, "\t")) end } }, menu, b, 0, 0, "MENU")
+              HearthAndHome_Commerce(table.concat({ "adv", "home", h.house, h.hood }, "\t")) end } }, menu, b, 0, 0, "MENU")
         end } }
     end
   elseif tab == "hoods" then
@@ -365,8 +365,8 @@ local function ListFor(blocked)
       out[#out + 1] = { icon = n.kind == "guild" and "housefinder_friend-icon-circle" or "housefinder_main-icon",
         text = string.format("%s\n|cffb0b0b0%s, %s free|r  %s", n.name, MAPS[n.map] or "", Plural(n.free, "plot"),
           ROLE_TEXT[n.role] or ""),
-        go = { "Go", function() EsteriaHousing_TravelNeighborhood(n.id) end, not blocked },
-        extra = { "View", function() tab = "plots"; page = 0; EsteriaHousing_RequestNeighborhood(n.id) end } }
+        go = { "Go", function() HearthAndHome_TravelNeighborhood(n.id) end, not blocked },
+        extra = { "View", function() tab = "plots"; page = 0; HearthAndHome_RequestNeighborhood(n.id) end } }
     end
   elseif tab == "favorites" or tab == "recent" then
     for _, v in ipairs(info[tab]) do
@@ -379,12 +379,12 @@ local function ListFor(blocked)
       end
       out[#out + 1] = { icon = "housefinder_friend-plot-icon", text = text,
         go = { "Go", GoPlot(v.hood, v.plot), v.ok and not blocked },
-        extra = { fav and "Remove" or "Favorite", function() EsteriaHousing_SetFavorite(v.house, v.hood, not fav) end } }
+        extra = { fav and "Remove" or "Favorite", function() HearthAndHome_SetFavorite(v.house, v.hood, not fav) end } }
     end
   elseif tab == "manage" then
     for _, m in ipairs(info.members) do
       out[#out + 1] = { icon = "housefinder_friend-icon-circle", text = m.name,
-        go = { "Remove", function() EsteriaHousing_Uninvite(info.id, m.account) end, true } }
+        go = { "Remove", function() HearthAndHome_Uninvite(info.id, m.account) end, true } }
     end
   end
   return out
@@ -487,7 +487,7 @@ prev:SetScript("OnClick", function() page = math.max(page - 1, 0); Redraw() end)
 nextPage:SetScript("OnClick", function() page = page + 1; Redraw() end)
 travel:SetScript("OnClick", function()
   if not info then return end
-  if info.here then EsteriaHousing_TravelBack() else EsteriaHousing_TravelNeighborhood(info.id) end
+  if info.here then HearthAndHome_TravelBack() else HearthAndHome_TravelNeighborhood(info.id) end
 end)
 
 -- ------------------------------------------------------------------------------------------------ the button
@@ -500,8 +500,8 @@ local function StockButton()
   b:SetDisabledTexture("Interface\\Esteria\\NeighborhoodMicro-Disabled")
   b:SetHighlightTexture("Interface\\Buttons\\UI-MicroButton-Hilight")
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  b:SetScript("OnClick", function() EsteriaHousing_ToggleNeighborhood() end)
-  b:SetScript("OnEnter", function(self) EsteriaHousing_MicroTooltip(self) end)
+  b:SetScript("OnClick", function() HearthAndHome_ToggleNeighborhood() end)
+  b:SetScript("OnEnter", function(self) HearthAndHome_MicroTooltip(self) end)
   -- the vehicle bars move Blizzard's own buttons to their frames; this one follows Help, so it follows its parent too
   hooksecurefunc("VehicleMenuBar_MoveMicroButtons", function() b:SetParent(HelpMicroButton:GetParent()) end)
   return b
@@ -513,23 +513,23 @@ button:Hide(); button.Show = function() end
 -- a greyed button still has to explain itself
 if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
 
-function EsteriaHousing_MicroTooltip(self)
+function HearthAndHome_MicroTooltip(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:SetText("Neighborhood", 1, 0.82, 0.1)
-  GameTooltip:AddLine(EsteriaHousing_IsAvailable() and "Your homes, your neighborhood and the way there."
+  GameTooltip:AddLine(HearthAndHome_IsAvailable() and "Your homes, your neighborhood and the way there."
     or "Housing is not available on this realm.", 1, 1, 1, true)
   GameTooltip:Show()
 end
 
-function EsteriaHousing_ToggleNeighborhood()
-  if f:IsShown() then f:Hide() elseif EsteriaHousing_IsAvailable() then f:Show() end
+function HearthAndHome_ToggleNeighborhood()
+  if f:IsShown() then f:Hide() elseif HearthAndHome_IsAvailable() then f:Show() end
 end
 
 f:SetScript("OnShow", function()
   PlaySound("igCharacterInfoOpen")
-  if EsteriaHousing_Commerce then EsteriaHousing_Commerce("adv\thomeget") end -- where Teleport: Home leads (Adventure.lua)
+  if HearthAndHome_Commerce then HearthAndHome_Commerce("adv\thomeget") end -- where Teleport: Home leads (Adventure.lua)
   button:SetButtonState("PUSHED", 1)
-  EsteriaHousing_RequestNeighborhood()
+  HearthAndHome_RequestNeighborhood()
   Redraw()
 end)
 f:SetScript("OnHide", function()
@@ -539,22 +539,22 @@ f:SetScript("OnHide", function()
 end)
 
 local function SyncAvailable()
-  local on = EsteriaHousing_IsAvailable()
+  local on = HearthAndHome_IsAvailable()
   SetEnabled(button, on)
   if not on then f:Hide() end
 end
 SyncAvailable()
 
-for _, event in ipairs({ "ESTERIA_HOUSING_AVAILABLE", "ESTERIA_HOUSING_NEIGHBORHOOD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
+for _, event in ipairs({ "HEARTH_AND_HOME_AVAILABLE", "HEARTH_AND_HOME_NEIGHBORHOOD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
   "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST" }) do
   f:RegisterEvent(event)
 end
 f:SetScript("OnEvent", function(self, event)
-  if event == "ESTERIA_HOUSING_AVAILABLE" then SyncAvailable()
-  elseif event == "ESTERIA_HOUSING_NEIGHBORHOOD" then
-    info = EsteriaHousing_GetNeighborhood()
+  if event == "HEARTH_AND_HOME_AVAILABLE" then SyncAvailable()
+  elseif event == "HEARTH_AND_HOME_NEIGHBORHOOD" then
+    info = HearthAndHome_GetNeighborhood()
     if accessWanted and info and #info.homes > 0 then H.ShowAccessMenu(accessWanted[1], accessWanted[2]) end
-  elseif event == "PLAYER_ENTERING_WORLD" and self:IsShown() then EsteriaHousing_RequestNeighborhood() end
+  elseif event == "PLAYER_ENTERING_WORLD" and self:IsShown() then HearthAndHome_RequestNeighborhood() end
   if self:IsShown() then Redraw() end
 end)
 

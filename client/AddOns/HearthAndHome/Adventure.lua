@@ -1,14 +1,14 @@
 -- Esteria housing: combat, training and adventure (the spec's section 3). Training dummies, portals and meeting stones are
 -- decor in the Utility category; this file is their windows. It talks over the commerce channel: commands start with
--- "adv\t" (EsteriaHousing_Commerce) and the answers are "training", "portal", "stone", "stoneinvite" and "homechoice"
--- records (ESTERIA_HOUSING_COMMERCE; mod-esteria-housing HousingAdventure.inc writes them).
+-- "adv\t" (HearthAndHome_Commerce) and the answers are "training", "portal", "stone", "stoneinvite" and "homechoice"
+-- records (HEARTH_AND_HOME_COMMERCE; mod-esteria-housing HousingAdventure.inc writes them).
 --
 -- The windows share one look, after retail's housing panels: a round portrait in a gold ring, a title and status line,
 -- then tabs standing on an inset, striped lines and searchable lists inside it.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 
 local DUMMY_FIRST, DUMMY_LAST = 9505000, 9505003 -- creature entries of the four dummies
 local KINDS = { "Training Dummy", "Tank Dummy", "Healing Dummy", "Boss Dummy" }
@@ -16,7 +16,7 @@ local KIND_NOTE = { "Practice your damage.", "It fights back: take its hits.", "
   "It heals itself: interrupt it." }
 local LINE_H, BOX_TOP = 24, -116
 
-local function Send(...) EsteriaHousing_Commerce(table.concat({ "adv", ... }, "\t")) end
+local function Send(...) HearthAndHome_Commerce(table.concat({ "adv", ... }, "\t")) end
 local function Fields(line) local out = {} for f in (line .. "\t"):gmatch("([^\t]*)\t") do out[#out + 1] = f end return out end
 local function Num(v) return tonumber(v) or 0 end
 local function Short(n)
@@ -124,7 +124,7 @@ end
 local listCount = 0
 local function List(parent, top, rows, rowH)
   listCount = listCount + 1
-  local name = "EsteriaHousingAdventureList" .. listCount
+  local name = "HearthAndHomeAdventureList" .. listCount
   local l = { items = {}, filter = "" }
   l.search = Box(parent, 180)
   l.search:SetPoint("TOPLEFT", 10, top)
@@ -192,7 +192,7 @@ end
 
 -- ------------------------------------------------------------------------------------------------ training
 
-local T = Window("EsteriaHousingTraining", 340, 470, "Interface\\Icons\\Ability_Warrior_DefensiveStance")
+local T = Window("HearthAndHomeTraining", 340, 470, "Interface\\Icons\\Ability_Warrior_DefensiveStance")
 T:SetPoint("RIGHT", -60, 40)
 local dummy -- the last "training" answer
 
@@ -324,7 +324,7 @@ T:SetScript("OnHide", function() Send("close") end)
 
 -- ------------------------------------------------------------------------------------------------ portals
 
-local P = Window("EsteriaHousingPortal", 380, 470, "Interface\\Icons\\Spell_Arcane_PortalDalaran")
+local P = Window("HearthAndHomePortal", 380, 470, "Interface\\Icons\\Spell_Arcane_PortalDalaran")
 P:SetPoint("LEFT", 60, 40)
 local portal, destinations, choice = nil, {}, {}
 local LOOKS = { "K'areshi Portal", "Portal to Damnation", "Translocation Portal", "Mage Portal" }
@@ -334,10 +334,10 @@ local FACTION = { [0] = "", [1] = "|cff4080ffAlliance|r", [2] = "|cffff4040Horde
 local travel = Button(P, "Travel", 100); travel:SetPoint("BOTTOMRIGHT", -16, 14)
 travel:SetScript("OnClick", function()
   if not portal then return end
-  local dialog = StaticPopup_Show("ESTERIA_HOUSING_PORTAL_GO", portal.destName)
+  local dialog = StaticPopup_Show("HEARTH_AND_HOME_PORTAL_GO", portal.destName)
   if dialog then dialog.data = portal.placed end
 end)
-StaticPopupDialogs["ESTERIA_HOUSING_PORTAL_GO"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_PORTAL_GO"] = {
   text = "Step through the portal to %s?", button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
   OnAccept = function(self, placed) Send("portalgo", placed); P:Hide() end,
 }
@@ -426,13 +426,13 @@ local function ReadPortal(lines)
   Show(pbox, portal.owner)
   P:SetHeight(portal.owner and 470 or 124)
   if not P:IsShown() then P:PickTab(1) end
-  for i = 1, 3 do Show(_G["EsteriaHousingPortalTab" .. i], portal.owner) end
+  for i = 1, 3 do Show(_G["HearthAndHomePortalTab" .. i], portal.owner) end
   P:Show()
 end
 
 -- ------------------------------------------------------------------------------------------------ meeting stones
 
-local M = Window("EsteriaHousingStone", 380, 470, "Interface\\Icons\\Spell_Shadow_Twilight")
+local M = Window("HearthAndHomeStone", 380, 470, "Interface\\Icons\\Spell_Shadow_Twilight")
 M:SetPoint("LEFT", 60, 40)
 local stone, stoneOptions = nil, {}
 local EXPANSIONS = { [0] = "Classic", [1] = "Burning Crusade", [2] = "Wrath of the Lich King" }
@@ -506,11 +506,11 @@ local function ReadStone(lines)
   Show(mbox, stone.owner)
   M:SetHeight(stone.owner and 470 or 124)
   if stone.owner and not M:IsShown() then M:PickTab(1) end
-  for i = 1, 2 do Show(_G["EsteriaHousingStoneTab" .. i], stone.owner) end
+  for i = 1, 2 do Show(_G["HearthAndHomeStoneTab" .. i], stone.owner) end
   M:Show()
 end
 
-StaticPopupDialogs["ESTERIA_HOUSING_STONE_INVITE"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_STONE_INVITE"] = {
   text = "%s", button1 = ACCEPT, button2 = DECLINE, timeout = 60, whileDead = false, hideOnEscape = true,
   OnAccept = function(self, placed) Send("stonego", placed) end,
 }
@@ -522,17 +522,17 @@ H.Kit = { Window = Window, Inset = Inset, Tabs = Tabs, Line = Line, Button = But
 -- ------------------------------------------------------------------------------------------------ answers
 
 local listener = CreateFrame("Frame")
-listener:RegisterEvent("ESTERIA_HOUSING_COMMERCE")
+listener:RegisterEvent("HEARTH_AND_HOME_COMMERCE")
 listener:SetScript("OnEvent", function()
   local lines = {}
-  for line in EsteriaHousing_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
+  for line in HearthAndHome_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
   local kind = lines[1] and lines[1]:match("^[^\t]+")
   if kind == "training" then ReadTraining(lines)
   elseif kind == "portal" then ReadPortal(lines)
   elseif kind == "stone" then ReadStone(lines)
   elseif kind == "stoneinvite" then
     local f = Fields(lines[1])
-    local dialog = StaticPopup_Show("ESTERIA_HOUSING_STONE_INVITE", string.format("%s is taking the party to %s. Go along?", f[4], f[3]))
+    local dialog = StaticPopup_Show("HEARTH_AND_HOME_STONE_INVITE", string.format("%s is taking the party to %s. Go along?", f[4], f[3]))
     if dialog then dialog.data = f[2] end
   elseif kind == "homechoice" then
     local f = Fields(lines[1])

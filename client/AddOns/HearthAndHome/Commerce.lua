@@ -1,9 +1,9 @@
 -- Esteria housing: player shops and crafting commissions. The server holds the stock, gold and orders and checks every
--- command; this file draws its answers. Commands are tab-separated text (EsteriaHousing_Commerce); answers are lines of
--- tab-separated fields (ESTERIA_HOUSING_COMMERCE, mod-esteria-housing HousingCommerce.inc).
+-- command; this file draws its answers. Commands are tab-separated text (HearthAndHome_Commerce); answers are lines of
+-- tab-separated fields (HEARTH_AND_HOME_COMMERCE, mod-esteria-housing HousingCommerce.inc).
 
-if not EsteriaHousing_IsAvailable then return end
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+local H = HearthAndHomeUI
 
 local W, HEIGHT, ROWS, ROW_H = 520, 480, 8, 36
 local SYMBOLS = { "INV_Hammer_20", "INV_Potion_93", "INV_Misc_Gem_01", "INV_Misc_Bag_10", "INV_Misc_Coin_02", "INV_Fabric_Linen_01",
@@ -12,7 +12,7 @@ local SYMBOLS = { "INV_Hammer_20", "INV_Potion_93", "INV_Misc_Gem_01", "INV_Misc
 local STATES = { [0] = "Open", "Accepted", "Completed", "Cancelled", "Expired" }
 local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "e6cc80" }
 
-local function Send(...) EsteriaHousing_Commerce(strjoin("\t", ...)) end
+local function Send(...) HearthAndHome_Commerce(strjoin("\t", ...)) end
 local function Money(c) return GetCoinTextureString(tonumber(c) or 0) end
 
 local function Fields(line)
@@ -123,7 +123,7 @@ end
 local shop, listings, stockable = nil, {}, {}
 local worn, wearable = {}, {}
 local ledger
-local s = ListWindow("EsteriaHousingShopFrame", "Shop", { { "shop", "Shop" }, { "bags", "Add Items" }, { "ledger", "Ledger" }, { "setup", "Setup" }, { "gear", "Equipment" } })
+local s = ListWindow("HearthAndHomeShopFrame", "Shop", { { "shop", "Shop" }, { "bags", "Add Items" }, { "ledger", "Ledger" }, { "setup", "Setup" }, { "gear", "Equipment" } })
 s.tabList = { "shop", "bags", "ledger", "setup", "gear" }; s.tab = "shop"
 
 local signBorder = s:CreateTexture(nil, "OVERLAY"); signBorder:SetSize(66, 66); signBorder:SetPoint("TOPLEFT", 8, -32)
@@ -140,20 +140,20 @@ end)
 withdraw:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 local bundleLabel = Label(s, "Sold in bundles of"); bundleLabel:SetPoint("TOPRIGHT", -62, -96)
-local bundleBox = Input(s, "EsteriaHousingShopBundle", 36, 3, true); bundleBox:SetPoint("LEFT", bundleLabel, "RIGHT", 8, 0); bundleBox:SetText("1")
+local bundleBox = Input(s, "HearthAndHomeShopBundle", 36, 3, true); bundleBox:SetPoint("LEFT", bundleLabel, "RIGHT", 8, 0); bundleBox:SetText("1")
 
 local pendingPrice
-StaticPopupDialogs["ESTERIA_HOUSING_PRICE"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_PRICE"] = {
   text = "Price for each bundle:", button1 = ACCEPT, button2 = CANCEL, hasMoneyInputFrame = 1, timeout = 0, hideOnEscape = 1,
   OnAccept = function(self)
     local copper = MoneyInputFrame_GetCopper(_G[self:GetName() .. "MoneyInputFrame"])
     if pendingPrice then pendingPrice(copper) end
   end,
 }
-local function AskPrice(fn) pendingPrice = fn; StaticPopup_Show("ESTERIA_HOUSING_PRICE") end
+local function AskPrice(fn) pendingPrice = fn; StaticPopup_Show("HEARTH_AND_HOME_PRICE") end
 local function Bundle() local n = tonumber(bundleBox:GetText()) or 1; return math.max(n, 1) end
 
-StaticPopupDialogs["ESTERIA_HOUSING_UNLOCK_BANK"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_UNLOCK_BANK"] = {
   text = "Pay %s to stock your shops from your personal bank? This unlocks it for your whole account.", button1 = ACCEPT, button2 = CANCEL,
   timeout = 0, hideOnEscape = 1, OnAccept = function() Send("unlockbank") end,
 }
@@ -233,12 +233,12 @@ local function ListingRow(l)
   return { GetItemIcon(l.entry), text, l.link, buttons }
 end
 
-local SOURCES = { [0] = "Bags", "Esteria Inventory", "Personal Bank" }
+local SOURCES = { [0] = "Bags", "Account Storage", "Personal Bank" }
 local function StockRows()
   local rows = {}
   if not shop.bank then
     rows[1] = { "Interface\\Icons\\INV_Misc_Coin_02", "|cffffd100Personal Bank|r\nStock your shops from your bank. " .. Money(shop.bankPrice) .. ", once per account.", nil,
-      { { "Unlock", function() StaticPopup_Show("ESTERIA_HOUSING_UNLOCK_BANK", Money(shop.bankPrice)) end } } }
+      { { "Unlock", function() StaticPopup_Show("HEARTH_AND_HOME_UNLOCK_BANK", Money(shop.bankPrice)) end } } }
   end
   for _, i in ipairs(stockable) do
     local buttons = { { "List", function() AskPrice(function(c) Send("deposit", i.source, i.guid, Bundle(), c, 0) end) end } }
@@ -300,7 +300,7 @@ s.OnTab = function(t)
 end
 s:SetScript("OnHide", function()
   if not shop then return end
-  if not EsteriaHousingCustomizer:IsShown() then Send("close") end -- the customizer still needs the shop open on the server
+  if not HearthAndHomeCustomizer:IsShown() then Send("close") end -- the customizer still needs the shop open on the server
   shop = nil
 end)
 
@@ -366,13 +366,13 @@ end
 -- ------------------------------------------------------------------------------------------------ the commission board
 
 local orders, recipes = {}, {}
-local b = ListWindow("EsteriaHousingBoardFrame", "Commission Board", { { "open", "Open Orders" }, { "mine", "My Orders" }, { "post", "Request" } })
+local b = ListWindow("HearthAndHomeBoardFrame", "Commission Board", { { "open", "Open Orders" }, { "mine", "My Orders" }, { "post", "Request" } })
 b.tabList = { "open", "mine", "post" }; b.tab = "open"
 local boardHelp = Label(b, "Crafters pick up orders here. Materials and payment stay with the board until the job ends."); boardHelp:SetPoint("TOPLEFT", 18, -46); boardHelp:SetWidth(W - 36)
-local search = Input(b, "EsteriaHousingBoardSearch", 190, 60); search:SetPoint("TOPLEFT", 90, -68)
+local search = Input(b, "HearthAndHomeBoardSearch", 190, 60); search:SetPoint("TOPLEFT", 90, -68)
 local searchLabel = Label(b, "Item name"); searchLabel:SetPoint("RIGHT", search, "LEFT", -10, 0)
 search:SetScript("OnEnterPressed", function(self) self:ClearFocus(); Send("search", self:GetText()) end)
-local qty = Input(b, "EsteriaHousingBoardQuantity", 30, 2, true); qty:SetPoint("LEFT", search, "RIGHT", 62, 0); qty:SetText("1")
+local qty = Input(b, "HearthAndHomeBoardQuantity", 30, 2, true); qty:SetPoint("LEFT", search, "RIGHT", 62, 0); qty:SetText("1")
 local qtyLabel = Label(b, "How many"); qtyLabel:SetPoint("RIGHT", qty, "LEFT", -8, 0)
 local find = H.Button(b, "Find", 60, 20); find:SetPoint("LEFT", qty, "RIGHT", 10, 0)
 find:SetScript("OnClick", function() Send("search", search:GetText()) end)
@@ -387,7 +387,7 @@ function ChatEdit_InsertLink(link)
 end
 
 local pendingOrder
-StaticPopupDialogs["ESTERIA_HOUSING_FEE"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_FEE"] = {
   text = "Payment for the crafter:", button1 = ACCEPT, button2 = CANCEL, hasMoneyInputFrame = 1, timeout = 0, hideOnEscape = 1,
   OnAccept = function(self)
     if pendingOrder then Send("post", pendingOrder, math.max(tonumber(qty:GetText()) or 1, 1), MoneyInputFrame_GetCopper(_G[self:GetName() .. "MoneyInputFrame"])) end
@@ -401,7 +401,7 @@ function b.Redraw()
   if posting then
     for _, r in ipairs(recipes) do
       rows[#rows + 1] = { GetItemIcon(r.item), r.name .. " |cffa0a0a0" .. r.skill .. "|r\n" .. r.materials, "item:" .. r.item,
-        { { "Pick", function() pendingOrder = r.spell; StaticPopup_Show("ESTERIA_HOUSING_FEE") end } } }
+        { { "Pick", function() pendingOrder = r.spell; StaticPopup_Show("HEARTH_AND_HOME_FEE") end } } }
     end
   else
     for _, o in ipairs(orders) do
@@ -449,16 +449,16 @@ end
 -- the result when it is saved.
 
 local CUST_ROWS, CROW_H, CBOX_TOP = 10, 28, -132
-local c = H.Panel("EsteriaHousingCustomizer", 360, 560)
+local c = H.Panel("HearthAndHomeCustomizer", 360, 560)
 c:SetPoint("RIGHT", -40, 20)
-tinsert(UISpecialFrames, "EsteriaHousingCustomizer")
+tinsert(UISpecialFrames, "HearthAndHomeCustomizer")
 local cTitle = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); cTitle:SetPoint("TOP", 0, -12); cTitle:SetText("Merchant Appearance")
 CreateFrame("Button", nil, c, "UIPanelCloseButton"):SetPoint("TOPRIGHT", 2, 2)
 local cRaces, cRace, cSex, cTab, cPage, cSaved = {}, 1, 0, "looks", 0, false
 -- the customizer edits a merchant (its shop is open) or a mannequin (cTarget: its placed id, over the collections channel)
 local cTarget
 local function CSend(verb, ...)
-  if cTarget then EsteriaHousing_Commerce(strjoin("\t", "col", "mq" .. verb, cTarget, ...)) else Send(verb, ...) end
+  if cTarget then HearthAndHome_Commerce(strjoin("\t", "col", "mq" .. verb, cTarget, ...)) else Send(verb, ...) end
 end
 
 -- the page-turn arrows of the spellbook: round, and the same size everywhere
@@ -508,7 +508,7 @@ cbox:SetBackdropColor(0, 0, 0, 0.45); cbox:SetBackdropBorderColor(0.55, 0.42, 0.
 local CTABS = { { "looks", "Appearance" }, { "body", "Body" } }
 local ctabs = {}
 for i, t in ipairs(CTABS) do
-  local b = CreateFrame("Button", "EsteriaHousingCustomizerTab" .. i, c, "OptionsFrameTabButtonTemplate")
+  local b = CreateFrame("Button", "HearthAndHomeCustomizerTab" .. i, c, "OptionsFrameTabButtonTemplate")
   b:SetID(i); b:SetText(t[2])
   if i == 1 then b:SetPoint("BOTTOMLEFT", cbox, "TOPLEFT", 6, -2) else b:SetPoint("LEFT", ctabs[i - 1], "RIGHT", -14, 0) end
   PanelTemplates_TabResize(b, 0)
@@ -525,10 +525,10 @@ for i = 1, CUST_ROWS do
   local bg = row:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetTexture(1, 1, 1, i % 2 == 0 and 0.03 or 0.07)
   row.label = Label(row, "", "GameFontNormalSmall"); row.label:SetPoint("LEFT", 8, 0); row.label:SetWidth(112)
   row.step = Stepper(row, 176); row.step:SetPoint("RIGHT", -4, 0)
-  row.slider = CreateFrame("Slider", "EsteriaHousingCustomizerSlider" .. i, row, "OptionsSliderTemplate")
+  row.slider = CreateFrame("Slider", "HearthAndHomeCustomizerSlider" .. i, row, "OptionsSliderTemplate")
   row.slider:SetWidth(170); row.slider:SetHeight(16); row.slider:SetPoint("RIGHT", -10, 0); row.slider:SetValueStep(0.01)
   for _, part in ipairs({ "Low", "High", "Text" }) do _G[row.slider:GetName() .. part]:SetText("") end
-  row.slider:SetScript("OnValueChanged", function(self, v) if self.name and not self.filling then EsteriaHousing_MerchantSlider(self.name, v) end end)
+  row.slider:SetScript("OnValueChanged", function(self, v) if self.name and not self.filling then HearthAndHome_MerchantSlider(self.name, v) end end)
   cRowsList[i] = row
 end
 
@@ -562,7 +562,7 @@ local function DrawCustomizer()
   if cSex == 0 then male:LockHighlight(); female:UnlockHighlight() else female:LockHighlight(); male:UnlockHighlight() end
   for i, t in ipairs(CTABS) do if t[1] == cTab then PanelTemplates_SetTab(c, i) end end
   local names = cTab == "body" and SliderNames() or nil
-  local count = names and #names or tonumber((EsteriaHousing_MerchantEA("EA_COUNT"))) or 0
+  local count = names and #names or tonumber((HearthAndHome_MerchantEA("EA_COUNT"))) or 0
   local pages = math.max(1, math.ceil(count / CUST_ROWS))
   cPage = math.min(cPage, pages - 1)
   if count == 0 then cHint:Show() else cHint:Hide() end
@@ -579,17 +579,17 @@ local function DrawCustomizer()
         row.slider.filling = true
         row.slider.name = name
         row.slider:SetMinMaxValues(low or -1, high or 1)
-        row.slider:SetValue(EsteriaHousing_MerchantSlider(name) or 0)
+        row.slider:SetValue(HearthAndHome_MerchantSlider(name) or 0)
         row.slider.filling = false
       else
         row.slider:Hide(); row.step:Show()
-        local current, total, label = EsteriaHousing_MerchantEA("EA_GET", index)
+        local current, total, label = HearthAndHome_MerchantEA("EA_GET", index)
         current, total = tonumber(current) or 0, tonumber(total) or 1
         row.label:SetText(label or ("Option " .. index))
-        local choice = EsteriaHousing_MerchantEA("EA_CHOICE_NAME", index, current - 1)
+        local choice = HearthAndHome_MerchantEA("EA_CHOICE_NAME", index, current - 1)
         row.step.text:SetText((choice and choice ~= "") and choice or (current .. " / " .. total))
-        row.step.prev:SetScript("OnClick", function() EsteriaHousing_MerchantEA("EA_CYCLE", index, -1); DrawCustomizer() end)
-        row.step.next:SetScript("OnClick", function() EsteriaHousing_MerchantEA("EA_CYCLE", index, 1); DrawCustomizer() end)
+        row.step.prev:SetScript("OnClick", function() HearthAndHome_MerchantEA("EA_CYCLE", index, -1); DrawCustomizer() end)
+        row.step.next:SetScript("OnClick", function() HearthAndHome_MerchantEA("EA_CYCLE", index, 1); DrawCustomizer() end)
       end
     end
   end
@@ -608,14 +608,14 @@ pageBar.prev:SetScript("OnClick", function() cPage = cPage - 1; DrawCustomizer()
 pageBar.next:SetScript("OnClick", function() cPage = cPage + 1; DrawCustomizer() end)
 presetBar.prev:SetScript("OnClick", function() if #presets > 0 then presetAt = (presetAt - 1) % #presets; PaintPreset() end end)
 presetBar.next:SetScript("OnClick", function() if #presets > 0 then presetAt = (presetAt + 1) % #presets; PaintPreset() end end)
-presetApply:SetScript("OnClick", function() local p = presets[presetAt + 1]; if p then EsteriaHousing_MerchantBody(p.code); DrawCustomizer() end end)
-random:SetScript("OnClick", function() EsteriaHousing_MerchantEA("EA_RANDOM"); DrawCustomizer() end)
+presetApply:SetScript("OnClick", function() local p = presets[presetAt + 1]; if p then HearthAndHome_MerchantBody(p.code); DrawCustomizer() end end)
+random:SetScript("OnClick", function() HearthAndHome_MerchantEA("EA_RANDOM"); DrawCustomizer() end)
 cancel:SetScript("OnClick", function() c:Hide() end)
 saveLook:SetScript("OnClick", function()
-  local look = EsteriaHousing_MerchantLook()
+  local look = HearthAndHome_MerchantLook()
   if not look then return UIErrorsFrame:AddMessage("The merchant is still loading.", 1, 0.3, 0.3) end
   cSaved = true
-  CSend("look", look, (EsteriaHousing_MerchantBody():gsub("^BS:", "")))
+  CSend("look", look, (HearthAndHome_MerchantBody():gsub("^BS:", "")))
   c:Hide()
 end)
 c:SetScript("OnHide", function() if not cSaved then CSend("lookreset") end end)
@@ -637,13 +637,13 @@ function H.OpenCustomizer(lines)
   cRaces = {}
   for i = 2, #lines do
     local f = Fields(lines[i])
-    if f[1] == "R" and EsteriaHousing_RaceSupported(tonumber(f[2])) then cRaces[#cRaces + 1] = { id = tonumber(f[2]), name = f[3] } end
+    if f[1] == "R" and HearthAndHome_RaceSupported(tonumber(f[2])) then cRaces[#cRaces + 1] = { id = tonumber(f[2]), name = f[3] } end
   end
-  EsteriaHousing_SetMerchant(a[2])
+  HearthAndHome_SetMerchant(a[2])
   cTarget = (a[6] and a[6] ~= "") and a[6] or nil
   cTitle:SetText(cTarget and ((a[7] and a[7] ~= "" and a[7] or "Mannequin") .. " Appearance") or "Merchant Appearance")
   cRace, cSex, cPage = tonumber(a[3]) or 1, tonumber(a[4]) or 0, 0
-  if a[5] and a[5] ~= "" then EsteriaHousing_MerchantBody("BS:" .. a[5]) end
+  if a[5] and a[5] ~= "" then HearthAndHome_MerchantBody("BS:" .. a[5]) end
   presets, presetAt = {}, 0
   local list = { GetBodyShapePresets(H.PresetKey(cRace, cSex)) }
   for i = 1, #list, 2 do presets[#presets + 1] = { name = list[i], code = list[i + 1] } end
@@ -656,10 +656,10 @@ end
 -- ------------------------------------------------------------------------------------------------ answers
 
 local listener = CreateFrame("Frame")
-listener:RegisterEvent("ESTERIA_HOUSING_COMMERCE")
+listener:RegisterEvent("HEARTH_AND_HOME_COMMERCE")
 listener:SetScript("OnEvent", function()
   local lines = {}
-  for line in EsteriaHousing_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
+  for line in HearthAndHome_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
   if not lines[1] then return end
   local kind = lines[1]:match("^[^\t]+")
   if kind == "shop" then ReadShop(lines)

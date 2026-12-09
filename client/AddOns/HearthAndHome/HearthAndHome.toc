@@ -1,7 +1,19 @@
 ## Interface: 30300
 ## Title: Hearth & Home
-## Notes: Pitch a camp anywhere in the open world and furnish it. Needs the mod-hearth-and-home server module.
+## Notes: Camps, plots and houses: the house editor with its decor chest, catalog, gizmo and room layout, outdoors and inside. Needs the mod-hearth-and-home server module and the CoA64 client.
 ## Author: aspollon
-## Version: 0.7.0
+## Version: 0.8.0
 ## SavedVariables: HearthAndHomeDB
-HearthAndHome.lua
+
+Atlas.lua
+Thumbnails.lua
+Gizmo.lua
+Editor.lua
+Layout.lua
+Plot.lua
+Neighborhood.lua
+Commerce.lua
+Adventure.lua
+Collections.lua
+Household.lua
+Home.lua

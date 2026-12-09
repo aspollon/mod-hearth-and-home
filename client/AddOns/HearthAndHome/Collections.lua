@@ -1,15 +1,15 @@
 -- Esteria housing: collections and display (the spec's section 4). Trophy stands, mount stalls and pedestals, mannequins,
 -- library pieces and pet habitats are decor in the Collections category; this file is their windows, in the look of the
--- training, portal and stone windows (Adventure.lua's H.Kit). Commands start with "col\t" (EsteriaHousing_Commerce); the
+-- training, portal and stone windows (Adventure.lua's H.Kit). Commands start with "col\t" (HearthAndHome_Commerce); the
 -- answers are "trophy", "mountdisp", "mannequin", "mqpick", "library", "libdata"/"libmore", "book" and "habitat" records
 -- (mod-esteria-housing HousingCollections.inc writes them).
 
-if not EsteriaHousing_IsAvailable or not EsteriaHousingUI or not EsteriaHousingUI.Kit then return end
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable or not HearthAndHomeUI or not HearthAndHomeUI.Kit then return end
+local H = HearthAndHomeUI
 local K = H.Kit
 local Fields, Num, Show, LINE_H, BOX_TOP = K.Fields, K.Num, K.Show, K.LINE_H, K.BOX_TOP
 
-local function Send(verb, placed, ...) EsteriaHousing_Commerce(strjoin("\t", "col", verb, placed or "0", ...)) end
+local function Send(verb, placed, ...) HearthAndHome_Commerce(strjoin("\t", "col", verb, placed or "0", ...)) end
 local function Clean(text) return ((text or ""):gsub("[\t\n|]", " ")) end
 local function Quality(name, q)
   local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[Num(q)]
@@ -117,7 +117,7 @@ local STYLES = { "Statue of the boss", "Aureate Trophy", "Argent Trophy", "Gleam
   "Head of the Broodmother", "Horrific Head of the Horseman", "Skeletal Dragon Head", "Name only" }
 local EFFECTS = { "None", "Radiance", "Arcane glow", "Blue flame", "Victory" }
 
-local T = K.Window("EsteriaHousingTrophy", 380, 500, "Interface\\Icons\\Achievement_BG_winAB")
+local T = K.Window("HearthAndHomeTrophy", 380, 500, "Interface\\Icons\\Achievement_BG_winAB")
 T:SetPoint("LEFT", 60, 40)
 local trophy
 -- an item trophy's tooltip over the title
@@ -228,7 +228,7 @@ local function ReadTrophy(lines)
   Show(tbox, t.owner)
   T:SetHeight(t.owner and 500 or 124)
   if not T:IsShown() then T:PickTab(1) end
-  for i = 1, 3 do Show(_G["EsteriaHousingTrophyTab" .. i], t.owner) end
+  for i = 1, 3 do Show(_G["HearthAndHomeTrophyTab" .. i], t.owner) end
   T:Show()
 end
 
@@ -237,7 +237,7 @@ end
 local MOUNT_KINDS = { [5] = { "Mount Stall", "Your mount spends its time around the stall." }, [6] = { "Mount Paddock", "Your mount roams around the paddock." },
   [7] = { "Mount Pedestal", "A statue of your mount." }, [28] = { "Mount Mat", "Your mount stands on an unseen mat." } }
 local MOTIONS = { "Still (a statue)", "Idle in place", "Wander around" }
-local MO = K.Window("EsteriaHousingMountDisplay", 380, 480, "Interface\\Icons\\Ability_Mount_RidingHorse")
+local MO = K.Window("HearthAndHomeMountDisplay", 380, 480, "Interface\\Icons\\Ability_Mount_RidingHorse")
 MO:SetPoint("LEFT", 60, 40)
 local mount
 local mbox = K.Inset(MO, BOX_TOP, 16)
@@ -306,7 +306,7 @@ local function ReadMount(lines)
   Show(mbox, m.owner)
   MO:SetHeight(m.owner and 480 or 124)
   if not MO:IsShown() then MO:PickTab(1) end
-  for i = 1, 3 do Show(_G["EsteriaHousingMountDisplayTab" .. i], m.owner) end
+  for i = 1, 3 do Show(_G["HearthAndHomeMountDisplayTab" .. i], m.owner) end
   MO:Show()
 end
 
@@ -317,7 +317,7 @@ local SLOTS = { { 0, "Head" }, { 2, "Shoulders" }, { 14, "Back" }, { 4, "Chest" 
 local TYPES = { "Character", "Stone statue", "Spectral", "Still (frozen)" }
 local POSES = { "Standing", "Ready (one-handed)", "Ready (two-handed)", "Ready (bow)", "Ready (gun)", "Spellcasting", "Kneeling", "Sitting" }
 
-local MQ = K.Window("EsteriaHousingMannequin", 380, 560, "Interface\\Icons\\INV_Chest_Plate16")
+local MQ = K.Window("HearthAndHomeMannequin", 380, 560, "Interface\\Icons\\INV_Chest_Plate16")
 MQ:SetPoint("LEFT", 60, 30)
 local mq, mqSlots, pickSlot = nil, {}, nil
 local qbox = K.Inset(MQ, BOX_TOP, 16)
@@ -443,7 +443,7 @@ local function ReadMannequin(lines)
   elseif not qtabs[MQ.selectedTab or 2] then
     MQ:PickTab(2, qtabs)
   else
-    for i = 1, 5 do Show(_G["EsteriaHousingMannequinTab" .. i], qtabs[i]) end
+    for i = 1, 5 do Show(_G["HearthAndHomeMannequinTab" .. i], qtabs[i]) end
   end
   figureFresh = false
   if not mq.owner then MQ:PickTab(2, qtabs) end
@@ -483,7 +483,7 @@ end
 -- ------------------------------------------------------------------------------------------------ the library
 
 local LIB_TABS = { "Books", "Exploration", "Achievements", "Storylines" }
-local LB = K.Window("EsteriaHousingLibrary", 420, 540, "Interface\\Icons\\INV_Misc_Book_09")
+local LB = K.Window("HearthAndHomeLibrary", 420, 540, "Interface\\Icons\\INV_Misc_Book_09")
 LB:SetPoint("LEFT", 60, 30)
 local lib, libTab, libRows = nil, 1, {}
 local lbox = K.Inset(LB, BOX_TOP, 40)
@@ -574,12 +574,12 @@ local function ReadLibraryData(lines, first)
 end
 
 -- the book reader: a page at a time
-local B = H.Panel("EsteriaHousingBook", 380, 460)
+local B = H.Panel("HearthAndHomeBook", 380, 460)
 B:SetPoint("CENTER", 120, 20)
-tinsert(UISpecialFrames, "EsteriaHousingBook")
+tinsert(UISpecialFrames, "HearthAndHomeBook")
 CreateFrame("Button", nil, B, "UIPanelCloseButton"):SetPoint("TOPRIGHT", 2, 2)
 local bTitle = B:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); bTitle:SetPoint("TOP", 0, -14); bTitle:SetWidth(320)
-local bScroll = CreateFrame("ScrollFrame", "EsteriaHousingBookScroll", B, "UIPanelScrollFrameTemplate")
+local bScroll = CreateFrame("ScrollFrame", "HearthAndHomeBookScroll", B, "UIPanelScrollFrameTemplate")
 bScroll:SetPoint("TOPLEFT", 22, -48); bScroll:SetPoint("BOTTOMRIGHT", -40, 52)
 local bChild = CreateFrame("Frame", nil, bScroll); bChild:SetSize(310, 10)
 bScroll:SetScrollChild(bChild)
@@ -614,7 +614,7 @@ end
 
 -- ------------------------------------------------------------------------------------------------ pet habitats
 
-local HB = K.Window("EsteriaHousingHabitat", 380, 470, "Interface\\Icons\\INV_Box_PetCarrier_01")
+local HB = K.Window("HearthAndHomeHabitat", 380, 470, "Interface\\Icons\\INV_Box_PetCarrier_01")
 HB:SetPoint("LEFT", 60, 40)
 local hab, chosen = nil, {}
 local hbox = K.Inset(HB, BOX_TOP, 16)
@@ -676,7 +676,7 @@ local function ReadHabitat(lines)
   DrawPets()
   Show(petSave, hab.owner)
   if not HB:IsShown() then HB:PickTab(1) end
-  for i = 1, 2 do Show(_G["EsteriaHousingHabitatTab" .. i], hab.owner or i == 1) end
+  for i = 1, 2 do Show(_G["HearthAndHomeHabitatTab" .. i], hab.owner or i == 1) end
   if not hab.owner then HB:PickTab(1, { true, false }) end
   HB:Show()
 end
@@ -684,10 +684,10 @@ end
 -- ------------------------------------------------------------------------------------------------ answers
 
 local listener = CreateFrame("Frame")
-listener:RegisterEvent("ESTERIA_HOUSING_COMMERCE")
+listener:RegisterEvent("HEARTH_AND_HOME_COMMERCE")
 listener:SetScript("OnEvent", function()
   local lines = {}
-  for line in EsteriaHousing_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
+  for line in HearthAndHome_GetCommerce():gmatch("[^\n]+") do lines[#lines + 1] = line end
   local kind = lines[1] and lines[1]:match("^[^\t]+")
   if kind == "trophy" then ReadTrophy(lines)
   elseif kind == "mountdisp" then ReadMount(lines)

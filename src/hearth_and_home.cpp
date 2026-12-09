@@ -24,6 +24,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include "HearthAndHomeSites.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1575,9 +1576,14 @@ namespace
         Camp* site = SiteHere(p);
         if (!site || Throttled(p))
             return;
-        Prop* prop = FindProp(*site, id);
+        Prop* prop = id ? FindProp(*site, id) : nullptr;
+        if (!id) // the retail house nearest the player
+            for (Prop& other : site->props)
+                if (IsRetail(other.entry) && (!prop || Dist2D(other.x, other.y, p->GetPositionX(), p->GetPositionY())
+                    < Dist2D(prop->x, prop->y, p->GetPositionX(), p->GetPositionY())))
+                    prop = &other;
         if (!prop || !IsRetail(prop->entry))
-            return Err(p, "Pick a retail house under Arrange first.");
+            return Err(p, "There is no retail house here. Place one from the Retail Houses category first.");
         std::string const error = HHHousingOpenPlot(p, prop->id, site->account, prop->entry & ~RETAIL_MARK, site->map, prop->x, prop->y,
             prop->z, prop->o);
         if (!error.empty())
@@ -1997,7 +2003,123 @@ namespace
             }
         LOG_INFO("module", "Hearth & Home: {} camps and plots with {} props loaded", g_camps.size(), count);
     }
+
+    // ---------------------------------------------------------------- the housing editor outdoors (HearthAndHomeSites.h)
+
+    std::string SitePrecheck(Player* p, Camp*& site)
+    {
+        site = g_conf.enable ? SiteAt(p) : nullptr;
+        if (!site)
+            return "Stand inside your camp or on a plot you may build on.";
+        return Throttled(p) ? "Too fast; slow down." : "";
+    }
+
+    bool Inside(Camp const& site, float x, float y, float z, Player* p)
+    {
+        return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && Dist2D(x, y, site.x, site.y) <= RadiusOf(site)
+            && std::fabs(z - p->GetPositionZ()) < 60.0f;
+    }
+
+    std::string SitePlace(Player* p, uint32 entry, uint32 price, float x, float y, float z, float o, uint32& id)
+    {
+        Camp* site = nullptr;
+        if (std::string const why = SitePrecheck(p, site); !why.empty())
+            return why;
+        PropDef const* def = FindDefByEntry(entry);
+        House const* building = def ? nullptr : FindHouseByEntry(entry);
+        if (building && building->building && !site->plot)
+            return "Buildings go on a plot, not into a camp.";
+        if (MaxPropsOf(*site) && site->props.size() >= MaxPropsOf(*site))
+            return site->plot ? "Your plot is full. Expand it for more room." : "Your camp is full.";
+        if (!Inside(*site, x, y, z, p))
+            return "That would stand outside.";
+        uint32 const cost = def ? PropPrice(def) : building ? building->price : price;
+        if (cost && !p->HasEnoughMoney(cost))
+            return "You need " + Money(cost) + ".";
+        if (cost)
+            p->ModifyMoney(-int32(cost));
+        Prop prop;
+        prop.id = g_nextPropId++;
+        prop.entry = entry;
+        prop.x = x; prop.y = y; prop.z = z;
+        prop.o = Position::NormalizeOrientation(o);
+        DropGhost(site->account);
+        SpawnProp(p->GetMap(), prop, 1u << site->bit);
+        site->props.push_back(prop);
+        SaveProp(*site, prop);
+        if (building && building->home && !site->house)
+        {
+            site->house = prop.id;
+            SaveCamp(*site);
+        }
+        id = prop.id;
+        return "";
+    }
+
+    std::string SiteMove(Player* p, uint32 id, float x, float y, float z, float o)
+    {
+        Camp* site = nullptr;
+        if (std::string const why = SitePrecheck(p, site); !why.empty())
+            return why;
+        Prop* prop = FindProp(*site, id);
+        if (!prop)
+            return "That piece is gone.";
+        if (!Inside(*site, x, y, z, p))
+            return "That would stand outside.";
+        Despawn(p->GetMap(), *prop);
+        prop->x = x; prop->y = y; prop->z = z;
+        prop->o = Position::NormalizeOrientation(o);
+        SpawnProp(p->GetMap(), *prop, 1u << site->bit);
+        SaveProp(*site, *prop);
+        return "";
+    }
+
+    std::string SiteRemove(Player* p, uint32 id)
+    {
+        Camp* site = g_conf.enable ? SiteAt(p) : nullptr;
+        if (!site)
+            return "Stand inside your camp or on a plot you may build on.";
+        if (!FindProp(*site, id))
+            return "That piece is gone.";
+        OpRemove(p, id);
+        return "";
+    }
 }
+
+bool HHSiteOf(Player* player, HHSite& out)
+{
+    Camp* site = player && g_conf.enable ? SiteAt(player) : nullptr;
+    if (!site)
+        return false;
+    out.key = site->key;
+    out.plot = site->plot;
+    out.x = site->x; out.y = site->y; out.z = site->z;
+    out.radius = RadiusOf(*site);
+    out.maxProps = MaxPropsOf(*site);
+    out.items.clear();
+    for (Prop const& prop : site->props)
+        out.items.push_back({ prop.id, prop.entry, prop.x, prop.y, prop.z, prop.o });
+    return true;
+}
+
+std::vector<HHOffer> HHSiteOffers()
+{
+    std::vector<HHOffer> out;
+    for (PropDef const* d : g_props)
+        out.push_back({ d->entry, d->label, PropPrice(d), HHOfferCamp });
+    EnsureRetail();
+    for (House const& h : g_houses)
+        out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : h.building ? HHOfferBuilding : HHOfferDecor });
+    return out;
+}
+
+std::string HHSitePlace(Player* player, uint32 entry, uint32 price, float x, float y, float z, float o, uint32& id)
+{
+    return SitePlace(player, entry, price, x, y, z, o, id);
+}
+
+std::string HHSiteMove(Player* player, uint32 id, float x, float y, float z, float o) { return SiteMove(player, id, x, y, z, o); }
+std::string HHSiteRemove(Player* player, uint32 id) { return SiteRemove(player, id); }
 
 class HearthAndHomePlayer : public PlayerScript
 {

@@ -3,17 +3,17 @@
 -- Visit; your own plot adds tabs: Style (the house style and its parts: walls, roof, door, windows, chimneys, towers,
 -- dormers, in retail's shapes and colours), Placement (move, raise, turn and size it on the plot) and Roof Spots.
 
-if not EsteriaHousing_IsAvailable then return end
-EsteriaHousingUI = EsteriaHousingUI or {}
-local H = EsteriaHousingUI
+if not HearthAndHome_IsAvailable then return end
+HearthAndHomeUI = HearthAndHomeUI or {}
+local H = HearthAndHomeUI
 
 local REACH = 15 -- yards from where the window opened; the server stops answering past this too
 local W, SALE_H, YOURS_H, PART_H = 380, 250, 470, 28
 local BOX_TOP = -134 -- your plot: the inset the tabs stand on
 
-local f = H.Panel("EsteriaHousingPlotFrame", W, SALE_H)
+local f = H.Panel("HearthAndHomePlotFrame", W, SALE_H)
 f:SetPoint("LEFT", 60, 40)
-tinsert(UISpecialFrames, "EsteriaHousingPlotFrame")
+tinsert(UISpecialFrames, "HearthAndHomePlotFrame")
 
 local art = H.Atlas(f:CreateTexture(nil, "BACKGROUND"), "housing-cornerstone-background")
 art:SetPoint("TOPLEFT", 4, -40); art:SetPoint("BOTTOMRIGHT", -4, 4); art:SetAlpha(0.35)
@@ -41,22 +41,22 @@ local message = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 message:SetSize(W - 40, 12)
 
 -- the plot's main button (Buy, Enter, Visit): short, at the right of the header
-local action = CreateFrame("Button", "EsteriaHousingPlotAction", f, "UIPanelButtonTemplate")
+local action = CreateFrame("Button", "HearthAndHomePlotAction", f, "UIPanelButtonTemplate")
 action:SetSize(100, 22); action:SetPoint("TOPRIGHT", -18, -56)
 
 local plot, openedAt
 
 -- a neighbor's house: keep it on the Neighborhood window's Favorites
-local favorite = CreateFrame("Button", "EsteriaHousingPlotFavorite", f, "UIPanelButtonTemplate")
+local favorite = CreateFrame("Button", "HearthAndHomePlotFavorite", f, "UIPanelButtonTemplate")
 favorite:SetSize(100, 22); favorite:SetPoint("TOP", action, "BOTTOM", 0, -4)
 favorite:SetScript("OnClick", function()
-  if plot and plot.house > 0 then EsteriaHousing_SetFavorite(plot.house, plot.hood, not plot.favorite) end
+  if plot and plot.house > 0 then HearthAndHome_SetFavorite(plot.house, plot.hood, not plot.favorite) end
 end)
 
 -- your plot: take the house off it (saved, with its rooms and indoor decor, to put on another plot)
-local moveOut = CreateFrame("Button", "EsteriaHousingPlotMoveOut", f, "UIPanelButtonTemplate")
+local moveOut = CreateFrame("Button", "HearthAndHomePlotMoveOut", f, "UIPanelButtonTemplate")
 moveOut:SetSize(100, 22); moveOut:SetPoint("TOP", action, "BOTTOM", 0, -4); moveOut:SetText("Move Out")
-moveOut:SetScript("OnClick", function() StaticPopup_Show("ESTERIA_HOUSING_MOVE_OUT") end)
+moveOut:SetScript("OnClick", function() StaticPopup_Show("HEARTH_AND_HOME_MOVE_OUT") end)
 moveOut:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:AddLine("Move Out")
@@ -64,10 +64,10 @@ moveOut:SetScript("OnEnter", function(self)
   GameTooltip:Show()
 end)
 moveOut:SetScript("OnLeave", function() GameTooltip:Hide() end)
-StaticPopupDialogs["ESTERIA_HOUSING_MOVE_OUT"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_MOVE_OUT"] = {
   text = "Move your house off this plot?\n\nThe house, its rooms and indoor decor are saved, and the decor in its yard goes back to storage. Buy a plot anywhere to put it there again.",
   button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
-  OnAccept = function() EsteriaHousing_MoveOut() end,
+  OnAccept = function() HearthAndHome_MoveOut() end,
 }
 
 -- ------------------------------------------------------------------------------------------------ your house
@@ -89,7 +89,7 @@ for i, t in ipairs(TABS) do
   page:SetAllPoints()
   page:Hide()
   pages[t[1]] = page
-  local b = CreateFrame("Button", "EsteriaHousingPlotFrameTab" .. i, f, "OptionsFrameTabButtonTemplate")
+  local b = CreateFrame("Button", "HearthAndHomePlotFrameTab" .. i, f, "OptionsFrameTabButtonTemplate")
   b:SetID(i); b:SetText(t[2])
   if i == 1 then b:SetPoint("BOTTOMLEFT", house, "TOPLEFT", 6, -2)
   else b:SetPoint("LEFT", tabButtons[TABS[i - 1][1]], "RIGHT", -14, 0) end
@@ -101,7 +101,7 @@ end
 f.numTabs = #TABS
 
 -- a dropdown in the client's own style
-local styleMenu = CreateFrame("Frame", "EsteriaHousingStyleMenu", UIParent, "UIDropDownMenuTemplate")
+local styleMenu = CreateFrame("Frame", "HearthAndHomeStyleMenu", UIParent, "UIDropDownMenuTemplate")
 local function DropButton(name, parent, width, height)
   local b = CreateFrame("Button", name, parent)
   b:SetSize(width, height)
@@ -132,13 +132,13 @@ end
 
 local stylePage = pages.style
 local styleLine = Line(stylePage, 1, -10, "Style")
-local styleButton = DropButton("EsteriaHousingPlotStyle", styleLine, IW - 112, 22)
+local styleButton = DropButton("HearthAndHomePlotStyle", styleLine, IW - 112, 22)
 styleButton:SetPoint("RIGHT", -4, 0)
 styleButton:SetScript("OnClick", function()
   local items = { { text = "House Style", isTitle = true, notCheckable = true } }
   for _, st in ipairs(plot and plot.styles or {}) do
     items[#items + 1] = { text = st.name, checked = st.id == plot.style,
-      func = function() EsteriaHousing_SetPlotStyle(st.id) end }
+      func = function() HearthAndHome_SetPlotStyle(st.id) end }
   end
   EasyMenu(items, styleMenu, styleButton, 0, 0, "MENU")
 end)
@@ -157,7 +157,7 @@ local function PartMenu(part)
   for _, o in ipairs(part.options) do
     if o.parent ~= 0 then variants[o.parent] = variants[o.parent] or {}; table.insert(variants[o.parent], o) end
   end
-  local function Pick(o) return function() EsteriaHousing_SetPlotPart(part.type, o.id); CloseDropDownMenus() end end
+  local function Pick(o) return function() HearthAndHome_SetPlotPart(part.type, o.id); CloseDropDownMenus() end end
   for _, o in ipairs(part.options) do
     if o.parent == 0 then
       local colours = variants[o.id]
@@ -179,7 +179,7 @@ end
 local function PartRow(i)
   if partRows[i] then return partRows[i] end
   local row = Line(stylePage, i + 1, -10)
-  row.button = DropButton("EsteriaHousingPlotPart" .. i, row, IW - 112, 22)
+  row.button = DropButton("HearthAndHomePlotPart" .. i, row, IW - 112, 22)
   row.button:SetPoint("RIGHT", -4, 0)
   row.button:SetScript("OnClick", function(self) if row.part then EasyMenu(PartMenu(row.part), styleMenu, self, 0, 0, "MENU") end end)
   partRows[i] = row
@@ -214,12 +214,12 @@ local function Nudge(north, west, turn, up, grow)
   if d > reach then dx, dy = dx * reach / d, dy * reach / d end
   local dz = math.max(-15, math.min(15, (plot.dz or 0) + (up or 0) * step))
   local scale = math.max(0.5, math.min(1.5, (plot.scale or 1) + (grow or 0) * 0.05))
-  EsteriaHousing_PlacePlotHouse(dx, dy, plot.turn + turn, dz, math.floor(scale * 100 + 0.5) / 100)
+  HearthAndHome_PlacePlotHouse(dx, dy, plot.turn + turn, dz, math.floor(scale * 100 + 0.5) / 100)
 end
 
 -- a keycap: retail's key art with an arrow, rotate icon or sign on it
 local function Key(name, parent, icon, onClick, tip, mirror)
-  local b = CreateFrame("Button", "EsteriaHousingPlot" .. name, parent)
+  local b = CreateFrame("Button", "HearthAndHomePlot" .. name, parent)
   b:SetSize(24, 24)
   H.Atlas(b:CreateTexture(nil, "BACKGROUND"), "housing-hotkey-icon-key-9slice"):SetAllPoints()
   if H.ATLAS and H.ATLAS[icon] then
@@ -273,9 +273,9 @@ PlaceRow(4, "Size", {
   { "Bigger", "+", function() Nudge(0, 0, 0, 0, 1) end, "Make the house bigger" } })
 
 local resetLine = Line(placePage, 5, -10, "")
-local reset = CreateFrame("Button", "EsteriaHousingPlotReset", resetLine, "UIPanelButtonTemplate")
+local reset = CreateFrame("Button", "HearthAndHomePlotReset", resetLine, "UIPanelButtonTemplate")
 reset:SetSize(76, 22); reset:SetPoint("RIGHT", -4, 0); reset:SetText("Reset")
-reset:SetScript("OnClick", function() EsteriaHousing_PlacePlotHouse(0, 0, 0, 0, 1) end)
+reset:SetScript("OnClick", function() HearthAndHome_PlacePlotHouse(0, 0, 0, 0, 1) end)
 resetLine.label:SetText("Back to the plot's spot"); resetLine.label:SetWidth(IW - 110)
 resetLine.label:SetFontObject(GameFontHighlightSmall)
 local hint = placePage:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -305,7 +305,7 @@ local spotNext = Key("SpotNext", spotLine, "housing-hotkey-icon-arrow-right", fu
 spotNext:SetPoint("LEFT", spotPrev, "RIGHT", 4, 0)
 local spotLabel = spotLine:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 spotLabel:SetPoint("LEFT", spotNext, "RIGHT", 10, 0)
-local spotButton = DropButton("EsteriaHousingPlotSpot", spotLine, 120, 22)
+local spotButton = DropButton("HearthAndHomePlotSpot", spotLine, 120, 22)
 spotButton:SetPoint("RIGHT", -4, 0)
 local spotHint = spotsPage:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 spotHint:SetPoint("TOPLEFT", 14, -10 - (PART_H + 2) - 8); spotHint:SetWidth(IW - 28); spotHint:SetJustifyH("LEFT")
@@ -322,7 +322,7 @@ spotButton:SetScript("OnClick", function(self)
   local items = { { text = "Spot " .. spotIndex, isTitle = true, notCheckable = true } }
   for _, x in ipairs(SPOT_TYPES) do
     if x[1] == 0 or spot[x[3]] then
-      items[#items + 1] = { text = x[2], checked = spot.type == x[1], func = function() EsteriaHousing_SetPlotSpot(spotIndex, x[1]) end }
+      items[#items + 1] = { text = x[2], checked = spot.type == x[1], func = function() HearthAndHome_SetPlotSpot(spotIndex, x[1]) end }
     end
   end
   EasyMenu(items, styleMenu, self, 0, 0, "MENU")
@@ -333,7 +333,7 @@ function H.RedrawSpots()
   local spots = plot and plot.status == "yours" and plot.spots or {}
   local show = #spots > 0 and f:IsShown() and house:IsShown() and tab == "spots"
   if not show then
-    if H.markingSpot then H.markingSpot = nil; EsteriaHousing_SetGizmo(0) end
+    if H.markingSpot then H.markingSpot = nil; HearthAndHome_SetGizmo(0) end
     return
   end
   spotIndex = (spotIndex - 1) % #spots + 1
@@ -341,7 +341,7 @@ function H.RedrawSpots()
   spotLabel:SetText(string.format("%d of %d", spotIndex, #spots))
   spotButton:SetText(TypeName(spot.type))
   H.markingSpot = true
-  EsteriaHousing_SetGizmo(1, spot.x, spot.y, spot.z, 1.5, 0, false) -- the arrows point it out on the house
+  HearthAndHome_SetGizmo(1, spot.x, spot.y, spot.z, 1.5, 0, false) -- the arrows point it out on the house
 end
 
 function H.RedrawPlotTabs()
@@ -359,17 +359,17 @@ end
 
 -- ------------------------------------------------------------------------------------------------ redraw
 
-StaticPopupDialogs["ESTERIA_HOUSING_BUY_PLOT"] = {
+StaticPopupDialogs["HEARTH_AND_HOME_BUY_PLOT"] = {
   -- StaticPopup_Show formats with two values only, so the whole question arrives as the first
   text = "%s",
   button1 = YES, button2 = NO, timeout = 0, whileDead = false, hideOnEscape = true,
-  OnAccept = function(self, house) EsteriaHousing_BuyPlot(house or 0) end,
+  OnAccept = function(self, house) HearthAndHome_BuyPlot(house or 0) end,
 }
-local buyMenu = CreateFrame("Frame", "EsteriaHousingBuyMenu", UIParent, "UIDropDownMenuTemplate")
+local buyMenu = CreateFrame("Frame", "HearthAndHomeBuyMenu", UIParent, "UIDropDownMenuTemplate")
 
 -- house 0 builds a new one; another mirrors that house of yours here (the same rooms and decor in both places)
 local function ConfirmBuy(house, what)
-  local dialog = StaticPopup_Show("ESTERIA_HOUSING_BUY_PLOT", string.format("Buy plot %d in %s for %s?\n\n%s",
+  local dialog = StaticPopup_Show("HEARTH_AND_HOME_BUY_PLOT", string.format("Buy plot %d in %s for %s?\n\n%s",
     plot.plot, plot.neighborhood, GetCoinTextureString(plot.price), what))
   if dialog then dialog.data = house end
 end
@@ -442,7 +442,7 @@ action:SetScript("OnClick", function()
     end
     EasyMenu(items, buyMenu, action, 0, 0, "MENU")
   else
-    EsteriaHousing_EnterPlot()
+    HearthAndHome_EnterPlot()
     f:Hide()
   end
 end)
@@ -451,21 +451,21 @@ f:SetScript("OnUpdate", function(self, elapsed)
   self.wait = (self.wait or 0) + elapsed
   if self.wait < 0.25 then return end
   self.wait = 0
-  local x, y = EsteriaHousing_GetPlayerPosition()
+  local x, y = HearthAndHome_GetPlayerPosition()
   if openedAt and x and ((x - openedAt[1]) ^ 2 + (y - openedAt[2]) ^ 2) > REACH * REACH then self:Hide() end
 end)
 f:SetScript("OnHide", function()
-  StaticPopup_Hide("ESTERIA_HOUSING_BUY_PLOT"); StaticPopup_Hide("ESTERIA_HOUSING_MOVE_OUT"); CloseDropDownMenus()
-  if H.markingSpot then H.markingSpot = nil; EsteriaHousing_SetGizmo(0) end
+  StaticPopup_Hide("HEARTH_AND_HOME_BUY_PLOT"); StaticPopup_Hide("HEARTH_AND_HOME_MOVE_OUT"); CloseDropDownMenus()
+  if H.markingSpot then H.markingSpot = nil; HearthAndHome_SetGizmo(0) end
 end)
 
-f:RegisterEvent("ESTERIA_HOUSING_PLOT")
+f:RegisterEvent("HEARTH_AND_HOME_PLOT")
 f:RegisterEvent("PLAYER_MONEY")
 f:SetScript("OnEvent", function(self, event)
-  if event == "ESTERIA_HOUSING_PLOT" then
-    plot = EsteriaHousing_GetPlot()
+  if event == "HEARTH_AND_HOME_PLOT" then
+    plot = HearthAndHome_GetPlot()
     if not self:IsShown() then
-      local x, y = EsteriaHousing_GetPlayerPosition()
+      local x, y = HearthAndHome_GetPlayerPosition()
       openedAt = x and { x, y }
       if plot then PlaySound("igCharacterInfoOpen") end
     end
