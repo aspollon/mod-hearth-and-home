@@ -28,6 +28,7 @@ local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" }, 
   { 203, "Retail Houses", "featured" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" } }
 local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true }
+local OUTDOOR_ICON = { [200] = "utility", [201] = "structural", [202] = "misc", [203] = "featured" }
 local INDOOR_ONLY = { [6] = true, [7] = true, [8] = true, [9] = true, [10] = true }
 local CATEGORIES = INDOOR_CATEGORIES
 
@@ -367,6 +368,25 @@ end
 
 local function Coins(copper) return GetCoinTextureString(copper) end
 
+-- A preview not yet on disk downloads while the game waits, so tiles get their models one after another:
+-- a whole page at once froze the client long enough for the realm to drop it.
+local modelQueue, modelWait = {}, 0
+function H.QueueModel(tile, fdid)
+  for i = #modelQueue, 1, -1 do if modelQueue[i].tile == tile then table.remove(modelQueue, i) end end
+  modelQueue[#modelQueue + 1] = { tile = tile, fdid = fdid }
+end
+local modelLoader = CreateFrame("Frame")
+modelLoader:SetScript("OnUpdate", function(_, elapsed)
+  modelWait = modelWait - elapsed
+  if modelWait > 0 or #modelQueue == 0 then return end
+  local job = table.remove(modelQueue, 1)
+  if not job.tile:IsVisible() or job.tile.fdid ~= job.fdid then return end
+  local started = GetTime()
+  job.tile.model:SetModel(HearthAndHome_DecorModelPath and HearthAndHome_DecorModelPath(job.fdid) or ("retail/" .. job.fdid .. ".m2"))
+  FitModel(job.tile.model)
+  modelWait = math.min(1.0, (GetTime() - started) * 0.5 + 0.05) -- breathe longer after a slow download
+end)
+
 local tiles = {}
 for i = 1, COLS * ROWS do
   local t = CreateFrame("Button", nil, chest)
@@ -381,6 +401,8 @@ for i = 1, COLS * ROWS do
   t.thumb:SetPoint("TOPLEFT", 6, -6); t.thumb:SetPoint("BOTTOMRIGHT", -6, 14)
   t.count = t:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
   t.count:SetPoint("BOTTOMRIGHT", -6, 5)
+  t.name = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- camp and plot pieces: no picture, their name
+  t.name:SetPoint("TOPLEFT", 6, -6); t.name:SetPoint("BOTTOMRIGHT", -6, 16); t.name:SetJustifyV("MIDDLE")
   t:SetScript("OnClick", function(self)
     local e = self.entry
     if not e then return end
@@ -463,7 +485,13 @@ function H.RedrawDecor()
         t.count:SetText(e.available); t:SetAlpha(e.available > 0 and 1 or 0.45)
       end
       local thumb = H.THUMBNAILS and H.THUMBNAILS[H.SHOP_MODEL[e.decorId] or e.decorId]
-      if thumb then
+      t.name:Hide()
+      if OUTDOOR_ONLY[e.category] then -- WotLK pieces and retail houses: their ghost shows them where they will stand
+        H.Atlas(t.thumb, "category-icons_" .. (OUTDOOR_ICON[e.category] or "misc") .. "_active")
+        t.thumb:SetAlpha(0.35); t.thumb:Show(); t.model:Hide()
+        t.name:SetText(e.name); t.name:Show()
+      elseif thumb then
+        t.thumb:SetAlpha(1)
         t.thumb:SetTexture("retail/" .. thumb[1] .. ".blp"); t.thumb:SetTexCoord(0, thumb[2], 0, thumb[2])
         t.thumb:Show(); t.model:Hide()
       elseif e.fileDataId >= 2147483648 then -- a WMO decor (high bit) without a picture: no M2 to preview
@@ -473,9 +501,7 @@ function H.RedrawDecor()
         if t.fdid ~= e.fileDataId then
           t.fdid = e.fileDataId
           t.model:ClearModel()
-          t.model:SetModel(HearthAndHome_DecorModelPath and HearthAndHome_DecorModelPath(e.fileDataId)
-            or ("retail/" .. e.fileDataId .. ".m2"))
-          FitModel(t.model)
+          H.QueueModel(t, e.fileDataId)
         end
       end
       t:Show()

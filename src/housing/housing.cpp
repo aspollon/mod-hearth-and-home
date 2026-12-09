@@ -1329,10 +1329,12 @@ namespace
             e.sitePrice = o.price;
             e.name = o.name;
             e.category = uint8(SiteCategoryBase + o.kind);
-            GameObjectTemplate const* t = o.kind == HHOfferRetail ? nullptr : sObjectMgr->GetGameObjectTemplate(o.entry);
-            e.goEntry = t ? o.entry : 0;
+            // a retail house shows its main body (the first piece) as the ghost while it is being placed
+            std::vector<HHPiece> const body = o.kind == HHOfferRetail ? HHExterior(0, o.entry & 0x3FFFFFFFu, 0, 0, 0, 0) : std::vector<HHPiece>{};
+            GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(o.kind == HHOfferRetail ? (body.empty() ? 0 : body.front().entry) : o.entry);
+            e.goEntry = t && o.kind != HHOfferRetail ? o.entry : 0;
             e.displayId = t ? t->displayId : 0;
-            e.fdid = o.kind == HHOfferCamp && t ? GoDisplayBit | t->displayId : t ? WmoModelBit | GoDisplayBit | t->displayId : WmoModelBit;
+            e.fdid = !t ? WmoModelBit : t->type == GAMEOBJECT_TYPE_MAP_OBJECT ? WmoModelBit | GoDisplayBit | t->displayId : GoDisplayBit | t->displayId;
             s_catalog[e.decorId] = e;
             s_siteDecor[o.entry] = e.decorId;
         }
@@ -4114,7 +4116,6 @@ namespace
 }
 
 // Hearth & Home: a retail exterior as pieces, for a plot in the open world (Esteria's Exterior() with default parts).
-struct HHPiece { uint32 entry; float x, y, z, o; };
 
 std::string HHHousingEnter(Player* player, uint32 owner, bool builder);
 

@@ -23,6 +23,10 @@ struct HHSite
 enum HHOfferKind : uint8 { HHOfferCamp = 0, HHOfferBuilding = 1, HHOfferDecor = 2, HHOfferRetail = 3 };
 struct HHOffer { uint32 entry = 0; std::string name; uint32 price = 0; HHOfferKind kind = HHOfferCamp; };
 
+// One piece of a retail house (housing.cpp builds them from the house's style and look).
+struct HHPiece { uint32 entry; float x, y, z, o; };
+std::vector<HHPiece> HHExterior(uint32 propId, uint32 style, float x, float y, float z, float yaw);
+
 // Errors come back as the reason; an empty string means done.
 bool HHSiteOf(Player* player, HHSite& out);
 std::vector<HHOffer> HHSiteOffers();

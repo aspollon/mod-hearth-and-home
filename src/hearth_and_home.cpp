@@ -37,9 +37,7 @@
 #include <vector>
 
 std::string HHHousingEnter(Player* player, uint32 owner, bool builder);   // housing/housing.cpp
-struct HHPiece { uint32 entry; float x, y, z, o; };
 std::vector<std::pair<uint32, std::string>> HHExteriorStyles();
-std::vector<HHPiece> HHExterior(uint32 propId, uint32 style, float x, float y, float z, float yaw);
 std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint32 style, uint32 mapId, float x, float y, float z, float yaw);
 void HHHousingSetRefresh(void (*refresh)(uint32 propId));
 void HHHousingForgetHouse(uint32 propId);
