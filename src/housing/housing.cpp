@@ -153,6 +153,8 @@ namespace
     std::recursive_mutex s_lock;
     // Hearth & Home: accounts the owner shared a plot with build inside the house too.
     bool (*s_mayBuild)(uint32 owner, uint32 account) = nullptr;
+    uint32 (*s_doorOwner)(GameObject const* door) = nullptr;   // the plot owner's account, 0 when not a plot's door
+    std::string HHEnterOwned(Player* player, uint32 owner);
     template <typename H> bool Builds(H const& house, uint32 account)
     {
         return house.account == account || (s_mayBuild && s_mayBuild(house.account, account));
@@ -3485,7 +3487,17 @@ namespace
             std::lock_guard<std::recursive_mutex> guard(s_lock);
             Hood const* hood = s_config.enabled && s_loaded ? HoodOfMap(go->GetMap()) : nullptr;
             if (!hood)
+            {
+                // Hearth & Home: a retail house on a plot in the open world; the plot says whose it is
+                if (s_config.enabled && s_loaded && s_doorOwner)
+                    if (uint32 const owner = s_doorOwner(go))
+                    {
+                        std::string const error = HHEnterOwned(player, owner);
+                        if (!error.empty())
+                            ChatHandler(player->GetSession()).SendNotification("%s", error.c_str());
+                    }
                 return true;
+            }
             for (auto const& [lot, houseId] : s_plotHouse)
             {
                 Plot const* plot = lot.first == hood->id ? PlotOfLot(lot) : nullptr;
@@ -3842,6 +3854,57 @@ namespace
                 SendDisplays(player);
         }
     };
+}
+
+// Hearth & Home: a retail exterior as pieces, for a plot in the open world (Esteria's Exterior() with default parts).
+struct HHPiece { uint32 entry; float x, y, z, o; };
+
+std::string HHHousingEnter(Player* player, uint32 owner, bool builder);
+
+std::vector<std::pair<uint32, std::string>> HHExteriorStyles()
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    std::vector<std::pair<uint32, std::string>> out;
+    if (s_config.enabled && s_loaded)
+        for (auto const& [style, name] : s_exteriorStyles)
+            out.emplace_back(style, name);
+    return out;
+}
+
+std::vector<HHPiece> HHExterior(uint32 style, float x, float y, float z, float yaw)
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    std::vector<HHPiece> out;
+    if (!s_loaded || !s_exteriorStyles.count(style))
+        return out;
+    Lot const lot{ 0xFFFFFFFFu, 0 };   // no neighborhood: default parts of the style
+    PlotLook look;
+    look.style = style;
+    s_plotLook[lot] = look;
+    Plot plot;
+    plot.house[0] = x; plot.house[1] = y; plot.house[2] = z; plot.house[3] = yaw;
+    plot.corner[0] = x + std::cos(yaw) * 12.0f;   // the front door faces the way the house was turned
+    plot.corner[1] = y + std::sin(yaw) * 12.0f;
+    plot.corner[2] = z;
+    for (Placement const& p : Exterior(lot, plot))
+        out.push_back({ p.entry, p.x, p.y, p.z, p.yaw });
+    s_plotLook.erase(lot);
+    return out;
+}
+
+namespace
+{
+    std::string HHEnterOwned(Player* player, uint32 owner)
+    {
+        uint32 const account = player->GetSession()->GetAccountId();
+        return HHHousingEnter(player, owner, owner != account && s_mayBuild && s_mayBuild(owner, account));
+    }
+}
+
+void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door))
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    s_doorOwner = resolve;
 }
 
 // Hearth & Home: into the house of `owner`'s account (claimed on its owner's first visit). Empty on success.

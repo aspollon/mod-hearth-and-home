@@ -257,3 +257,11 @@ HearthAndHome.Interior.StarterQuantity = 5
 HearthAndHome.Interior.MaxRooms = 16
 HearthAndHome.Interior.RoomPrice = 250000
 HearthAndHome.Interior.EditsPerSecond = 8
+
+#
+#    HearthAndHome.Retail.Price
+#        Description: Copper a retail house exterior costs on a plot (Build tab, "Retail houses"). Its front door leads
+#                     into the plot's house.
+#        Default:     500000 (50 gold)
+
+HearthAndHome.Retail.Price = 500000

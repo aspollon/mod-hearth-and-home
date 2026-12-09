@@ -36,6 +36,10 @@
 #include <vector>
 
 std::string HHHousingEnter(Player* player, uint32 owner, bool builder);   // housing/housing.cpp
+struct HHPiece { uint32 entry; float x, y, z, o; };
+std::vector<std::pair<uint32, std::string>> HHExteriorStyles();
+std::vector<HHPiece> HHExterior(uint32 style, float x, float y, float z, float yaw);
+void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door));
 void HHHousingSetBuilderCheck(bool (*check)(uint32 owner, uint32 account));
 
 namespace
@@ -73,6 +77,7 @@ namespace
         uint32 houseTravelCooldown = 600;
         uint32 maxPlots = 3;
         uint32 maxBuilders = 10;
+        uint32 retailPrice = 500000;
         float plotMaxRadius = 150.0f;
         float plotStep = 15.0f;
         float plotGap = 20.0f;
@@ -161,7 +166,11 @@ namespace
         uint32 entry = 0;
         float x = 0, y = 0, z = 0, o = 0;
         ObjectGuid live;
+        std::vector<ObjectGuid> extra;   // a retail house's other pieces
     };
+    // A retail house (Esteria's exterior styles) is one prop: this bit and its style, spawned as all its pieces.
+    constexpr uint32 RETAIL_MARK = 0x40000000u;
+    bool IsRetail(uint32 entry) { return (entry & RETAIL_MARK) != 0; }
 
     // A site is a camp (one per account, packed and pitched at will) or a bought plot (several per account).
     struct Camp
@@ -344,8 +353,37 @@ namespace
     // two sites closer than this never share a phase bit: both views and some slack
     float ReuseRadius() { return std::max(600.0f, 2.0f * (g_conf.plotMaxRadius + g_conf.plotView - g_conf.plotRadius) + 50.0f); }
 
+    // Esteria's retail exteriors as buildings, once the housing data has loaded (its own startup may come later).
+    bool g_retailAdded = false;
+    void EnsureRetail()
+    {
+        if (g_retailAdded)
+            return;
+        auto const styles = HHExteriorStyles();
+        if (styles.empty())
+            return;
+        g_retailAdded = true;
+        for (auto const& [style, name] : styles)
+        {
+            House h;
+            h.entry = RETAIL_MARK | style;
+            h.key = "r" + std::to_string(style);
+            h.label = name;
+            h.category = "Retail houses";
+            h.style = name.find("Night Elf") != std::string::npos ? "Night Elf" : name.find("Human") != std::string::npos ? "Human"
+                : name.find("Orc") != std::string::npos ? "Orc" : name.find("Blood Elf") != std::string::npos ? "Blood Elf" : "Other";
+            h.side = 24.0f;
+            h.centre = 6.0f;
+            h.price = g_conf.retailPrice;
+            h.home = true;
+            g_houses.push_back(h);
+        }
+        LOG_INFO("module", "hearth_and_home: {} retail house styles", styles.size());
+    }
+
     House const* FindHouse(std::string const& key)
     {
+        EnsureRetail();
         for (House const& h : g_houses)
             if (key == h.key)
                 return &h;
@@ -354,6 +392,7 @@ namespace
 
     House const* FindHouseByEntry(uint32 entry)
     {
+        EnsureRetail();
         for (House const& h : g_houses)
             if (h.entry == entry)
                 return &h;
@@ -643,15 +682,49 @@ namespace
         return go->GetGUID();
     }
 
-    void Despawn(Map* map, Prop& prop)
+    void DeleteGo(Map* map, ObjectGuid guid)
     {
-        if (map && prop.live)
-            if (GameObject* go = map->GetGameObject(prop.live))
+        if (map && guid)
+            if (GameObject* go = map->GetGameObject(guid))
             {
                 go->SetRespawnTime(0);
                 go->Delete();
             }
+    }
+
+    void Despawn(Map* map, Prop& prop)
+    {
+        DeleteGo(map, prop.live);
+        for (ObjectGuid g : prop.extra)
+            DeleteGo(map, g);
         prop.live.Clear();
+        prop.extra.clear();
+    }
+
+    // All of a retail house's pieces, the first as `live`; a plain prop is one object.
+    std::vector<ObjectGuid> SpawnAll(Map* map, uint32 entry, float x, float y, float z, float o, uint32 phaseMask)
+    {
+        std::vector<ObjectGuid> out;
+        if (!IsRetail(entry))
+        {
+            if (ObjectGuid g = Spawn(map, entry, x, y, z, o, phaseMask))
+                out.push_back(g);
+            return out;
+        }
+        for (HHPiece const& piece : HHExterior(entry & ~RETAIL_MARK, x, y, z, o))
+            if (ObjectGuid g = Spawn(map, piece.entry, piece.x, piece.y, piece.z, piece.o, phaseMask))
+                out.push_back(g);
+        return out;
+    }
+
+    void SpawnProp(Map* map, Prop& prop, uint32 phaseMask)
+    {
+        Despawn(map, prop);
+        std::vector<ObjectGuid> all = SpawnAll(map, prop.entry, prop.x, prop.y, prop.z, prop.o, phaseMask);
+        if (all.empty())
+            return;
+        prop.live = all.front();
+        prop.extra.assign(all.begin() + 1, all.end());
     }
 
     Map* CampMap(Camp const& camp)
@@ -670,7 +743,7 @@ namespace
         {
             if (prop.live && map->GetGameObject(prop.live))
                 continue;
-            prop.live = Spawn(map, prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << camp.bit);
+            SpawnProp(map, prop, 1u << camp.bit);
         }
     }
 
@@ -947,6 +1020,7 @@ namespace
 
     void SendCatalogue(Player* p)
     {
+        EnsureRetail();
         Send(p, "CB");
         for (PropDef const* d : g_props)
         {
@@ -1064,7 +1138,7 @@ namespace
     struct Ghost
     {
         uint32 map = 0;
-        ObjectGuid guid;
+        std::vector<ObjectGuid> guids;
         uint32 until = 0;   // g_clock
         uint32 site = 0;    // its house steps aside meanwhile
     };
@@ -1076,11 +1150,8 @@ namespace
         if (it == g_ghosts.end())
             return;
         if (Map* map = sMapMgr->FindBaseNonInstanceMap(it->second.map))
-            if (GameObject* go = map->GetGameObject(it->second.guid))
-            {
-                go->SetRespawnTime(0);
-                go->Delete();
-            }
+            for (ObjectGuid g : it->second.guids)
+                DeleteGo(map, g);
         uint32 const site = it->second.site;
         g_ghosts.erase(it);
         auto c = g_camps.find(site);
@@ -1102,7 +1173,7 @@ namespace
         Ghost& g = g_ghosts[plot->account];
         g.map = p->GetMapId();
         g.site = plot->key;
-        g.guid = Spawn(p->GetMap(), h->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
+        g.guids = SpawnAll(p->GetMap(), h->entry, spot.x, spot.y, spot.z, spot.o, 1u << plot->bit);
         g.until = g_clock + 30000;
         Ok(p, h->label + " stands here for 30 seconds.");
     }
@@ -1302,7 +1373,7 @@ namespace
         if (!Pay(p, def ? PropPrice(def) : building->price))
             return;
         DropGhost(site->account);
-        prop.live = Spawn(p->GetMap(), prop.entry, prop.x, prop.y, prop.z, prop.o, 1u << site->bit);
+        SpawnProp(p->GetMap(), prop, 1u << site->bit);
         site->props.push_back(prop);
         SaveProp(*site, prop);
         if (building && building->home && !site->house)
@@ -1347,7 +1418,7 @@ namespace
         prop->y = ny;
         prop->z = nz;
         prop->o = Position::NormalizeOrientation(prop->o + turn);
-        prop->live = Spawn(p->GetMap(), prop->entry, prop->x, prop->y, prop->z, prop->o, 1u << site->bit);
+        SpawnProp(p->GetMap(), *prop, 1u << site->bit);
         SaveProp(*site, *prop);
         SendNearby(p);
     }
@@ -1478,6 +1549,21 @@ namespace
             if (c.plot && c.account == owner && IsBuilder(c, account))
                 return true;
         return false;
+    }
+
+    // The plot whose retail house this door belongs to: its owner's account.
+    uint32 DoorOwner(GameObject const* door)
+    {
+        for (auto const& [key, c] : g_camps)
+        {
+            if (!c.plot || c.map != door->GetMapId())
+                continue;
+            for (Prop const& prop : c.props)
+                if (IsRetail(prop.entry) && (prop.live == door->GetGUID()
+                    || std::find(prop.extra.begin(), prop.extra.end(), door->GetGUID()) != prop.extra.end()))
+                    return c.account;
+        }
+        return 0;
     }
 
     // The retail house of the plot under the player's feet: its owner's, entered by the owner and the plot's builders.
@@ -1705,6 +1791,7 @@ namespace
         g_conf.decorPerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Decor.PricePerYard", 2000);
         g_conf.maxPlots = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPerAccount", 3), 1, 50);
         g_conf.maxBuilders = std::min<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxBuilders", 10), 50);
+        g_conf.retailPrice = sConfigMgr->GetOption<uint32>("HearthAndHome.Retail.Price", 500000);
         g_conf.pitchCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.Camp.PitchCooldown", 60);
         g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "");
         g_houseItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.House.Materials", "");
@@ -1945,6 +2032,7 @@ public:
         g_conf.houseItems = ParseItems(g_houseItemsText, "HearthAndHome.House.Materials");
         LoadCamps();
         HHHousingSetBuilderCheck(SharesWith);
+        HHHousingSetDoorResolver(DoorOwner);
     }
 
     // between map updates: safe to spawn, pay, teleport and change phases

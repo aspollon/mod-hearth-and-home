@@ -26,7 +26,7 @@ Not allowed: cities, towns, sanctuaries, instances, water, indoors, within 40 ya
 
 - **Building together.** *Share* next to a plot in the *Home* tab lets other players build there too - type the name of any of their characters, and their whole account may build, arrange, remove, expand and travel there (up to 10 builders per plot, a setting). The plot appears in their list with your name; they can leave it, you can take the right back. Only the owner can give a plot up. Camps stay personal.
 
-- **Retail house (first stage, 0.7).** Standing on a plot, *Enter the house* in the *Home* tab takes you into the plot's house: an instance of its own with retail rooms, built and decorated with Esteria's house editor (the *EsteriaHousing* add-on) - a catalogue of about 2,800 retail decor pieces with 3D previews, a gizmo to move, turn and scale, and the room planner to add rooms. The owner and the plot's builders may edit; visitors come in if the owner lets them. The exterior on the plot comes next. Needs CoA64 with the housing extension (December 2026 or newer) and the realm's `HearthAndHome.Interior.Enable`; the retail models load from Blizzard's servers on each player's computer.
+- **Retail house (first stage, 0.7).** Standing on a plot, *Enter the house* in the *Home* tab takes you into the plot's house: an instance of its own with retail rooms, built and decorated with Esteria's house editor (the *EsteriaHousing* add-on) - a catalogue of about 2,800 retail decor pieces with 3D previews, a gizmo to move, turn and scale, and the room planner to add rooms. The owner and the plot's builders may edit; visitors come in if the owner lets them. Esteria's retail exteriors stand in the *Build* tab under *Retail houses* (17 styles, 50 gold, *Show it here* first): placed on a plot, the house goes up from all its retail pieces, and its front door leads inside too. Esteria's extras come along: household services, storage chest, crafting stations and the House Hearthstone, player shops, training dummies and portals, trophies and displays - as decor in the house catalogue. Needs CoA64 with the housing extension (December 2026 or newer) and the realm's `HearthAndHome.Interior.Enable`; the retail models load from Blizzard's servers on each player's computer.
 
 Prices are settings; materials can be required on top (off by default). Plots from version 0.2 become plots of their own on the first start of 0.3.
 
@@ -55,7 +55,7 @@ Camp pieces are ordinary 3.3.5a game objects in a phase of their own. Players ne
 
 1. **Camp** (0.1)
 2. **House in the world** (0.2, with the game's own buildings; retail houses need CoA64's retail building loader)
-3. Interior and editor: rooms behind the door, decor, gizmo (0.7: the interior; next the retail exterior on the plot, then Esteria's household, shops, adventure and collections)
+3. Interior and editor: rooms behind the door, decor, gizmo (0.7: the interior, the retail exterior on the plot and Esteria's extras; next: choosing the exterior's parts, the retail NPC looks)
 4. Progression: from camp to estate, materials, a builders' guild
 5. Use and residents: workshops, garden, storage, a stall where bots buy, hired NPCs
 6. Neighborhoods as an option
