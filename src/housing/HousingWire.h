@@ -88,7 +88,7 @@ namespace EsteriaHousingWire
     inline constexpr uint32_t SMSG_NEIGHBORHOOD = 0x787;
     inline constexpr uint32_t SMSG_COMMERCE = 0x788;
 
-    inline constexpr uint16_t CatalogPageSize = 50;
+    inline constexpr uint16_t CatalogPageSize = 150; // the client takes fewer than 100 pages: room for about 15,000 entries
     inline constexpr uint16_t MaxStateEntries = 5000; // the largest decor budget
 
     enum Op : uint8_t
