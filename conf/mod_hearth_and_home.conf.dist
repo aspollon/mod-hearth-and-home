@@ -175,10 +175,11 @@ HearthAndHome.House.TravelCooldown = 600
 #
 #    HearthAndHome.Plot.MaxRadius
 #    HearthAndHome.Plot.ExpandStep
-#        Description: How far a plot can grow (yards from its middle) and by how much per expansion.
-#        Default:     150, 15
+#        Description: How far a plot can grow (yards from its middle; 0 = as far as the land around is free,
+#                     up to 1000) and by how much per expansion.
+#        Default:     0, 15
 
-HearthAndHome.Plot.MaxRadius = 150
+HearthAndHome.Plot.MaxRadius = 0
 HearthAndHome.Plot.ExpandStep = 15
 
 #
@@ -197,10 +198,11 @@ HearthAndHome.Plot.Gap = 20
 
 #
 #    HearthAndHome.Plot.MaxPropsCap
-#        Description: Most pieces any plot holds, however big. Pieces grow with the plot's area from Plot.MaxProps.
-#        Default:     1000
+#        Description: Most pieces any plot holds, however big (0 = no limit). Pieces grow with the plot's area
+#                     from Plot.MaxProps.
+#        Default:     0
 
-HearthAndHome.Plot.MaxPropsCap = 1000
+HearthAndHome.Plot.MaxPropsCap = 0
 
 #
 #    HearthAndHome.Building.PricePerYard
@@ -208,3 +210,10 @@ HearthAndHome.Plot.MaxPropsCap = 1000
 #        Default:     20000
 
 HearthAndHome.Building.PricePerYard = 20000
+
+#
+#    HearthAndHome.Decor.PricePerYard
+#        Description: Copper per yard of a decor piece's size (trees, rocks, lamps, furniture ...; at least 10 silver).
+#        Default:     2000 (20 silver)
+
+HearthAndHome.Decor.PricePerYard = 2000

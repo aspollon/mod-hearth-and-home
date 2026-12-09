@@ -305,10 +305,11 @@ buildingNote:Hide()
 local buildHelp = MakeText(build, "GameFontDisableSmall")
 buildHelp:SetPoint("TOP", showBtn, "BOTTOM", 0, -8)
 buildHelp:SetWidth(170)
-buildHelp:SetText("Face where it should go. Fine-tune it afterwards under Arrange. Buildings go on plots only.")
+buildHelp:SetText("Face where it should go and fine-tune it under Arrange. Decor goes anywhere, buildings on plots only.")
 
 -- categories: camp pieces first, then the buildings for plots
-local CATEGORY_ORDER = { "Camp", "Homes", "Towers & Walls", "Bridges", "Farm & Craft", "Halls & Temples", "Other buildings" }
+local CATEGORY_ORDER = { "Camp", "Trees & Plants", "Rocks & Stones", "Water & Fountains", "Fences & Paths", "Lights", "Furniture",
+    "Banners & Statues", "Crates & Tools", "Other decor", "Homes", "Towers & Walls", "Bridges", "Farm & Craft", "Halls & Temples", "Other buildings" }
 HH.category = "Camp"
 local catPrev = MakeButton(build, "<", 24)
 catPrev:SetPoint("TOPLEFT", 0, -4)
@@ -343,7 +344,12 @@ end
 local function Categories()
     local present, out = {}, {}
     for _, item in ipairs(HH.catalogue) do present[item.category or "Camp"] = true end
-    for _, c in ipairs(CATEGORY_ORDER) do if present[c] then out[#out + 1] = c end end
+    local known = {}
+    for _, c in ipairs(CATEGORY_ORDER) do
+        known[c] = true
+        if present[c] then out[#out + 1] = c end
+    end
+    for c in pairs(present) do if not known[c] then out[#out + 1] = c end end
     return out
 end
 

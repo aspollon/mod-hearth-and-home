@@ -74,6 +74,7 @@ namespace
         uint32 expandPrice = 500000;
         uint32 plotMaxPropsCap = 1000;
         uint32 structurePerYard = 20000;
+        uint32 decorPerYard = 2000;
         uint32 pitchCooldown = 60;
         std::vector<std::pair<uint32, uint32>> plotItems, houseItems;   // item entry, count
     } g_conf;
@@ -145,6 +146,7 @@ namespace
         float side = 0, centre = 0;
         uint32 price = 0;
         bool home = false;   // a dwelling: names the plot in the list and shortens the trip home
+        bool building = true;   // false: small decor, allowed in camps too
     };
     std::vector<House> g_houses;
 
@@ -430,6 +432,8 @@ namespace
         return "Other";
     }
 
+    void BuildDecor(std::vector<std::string>& seen);
+
     // Every map-object building that fits a plot; whole cities, dungeon pieces and transports stay out.
     void BuildHouses()
     {
@@ -457,7 +461,7 @@ namespace
             if (std::find(seen.begin(), seen.end(), lowModel) != seen.end())
                 continue;
             auto const box = BoxOf(tpl->entry);
-            if (box.first < 2.0f || box.first > 2.0f * g_conf.plotMaxRadius)
+            if (box.first < 2.0f || box.first > std::min(400.0f, 2.0f * g_conf.plotMaxRadius))
                 continue;
             seen.push_back(lowModel);
 
@@ -490,7 +494,75 @@ namespace
             h.price = std::max<uint32>(10000, uint32(h.side * float(g_conf.structurePerYard)));
             g_houses.push_back(h);
         }
-        LOG_INFO("module", "Hearth & Home: {} buildings available for plots", g_houses.size());
+        size_t const buildings = g_houses.size();
+        BuildDecor(seen);
+        LOG_INFO("module", "Hearth & Home: {} buildings and {} decor pieces available", buildings, g_houses.size() - buildings);
+    }
+
+    // World doodads behind plain objects (types 5 and 7): trees, rocks, fountains, lamps, furniture ... for worldbuilding.
+    void BuildDecor(std::vector<std::string>& seen)
+    {
+        GameObjectTemplateContainer const* all = sObjectMgr->GetGameObjectTemplates();
+        std::vector<GameObjectTemplate const*> sorted;
+        for (auto const& [entry, tpl] : *all)
+            if (tpl.type == GAMEOBJECT_TYPE_GENERIC || tpl.type == GAMEOBJECT_TYPE_CHAIR)
+                sorted.push_back(&tpl);
+        std::sort(sorted.begin(), sorted.end(), [](auto a, auto b) { return a->entry < b->entry; });
+        for (GameObjectTemplate const* tpl : sorted)
+        {
+            if (FindDefByEntry(tpl->entry))
+                continue;   // already a camp piece
+            std::string const model = ModelOf(tpl->entry);
+            std::string lowModel = model, low = tpl->name;
+            std::transform(lowModel.begin(), lowModel.end(), lowModel.begin(), ::tolower);
+            std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+            bool const m2 = lowModel.size() > 4 && (lowModel.compare(lowModel.size() - 3, 3, ".m2") == 0 || lowModel.compare(lowModel.size() - 4, 4, ".mdx") == 0);
+            if (!m2 || lowModel.rfind("world\\", 0) != 0)
+                continue;   // spell effects, creatures and interface models stay out
+            if (Has(low + " " + lowModel, { "invisible", "collision", "trap", "test", "portal", "transport", "instance", "doodad_", "deathknight", "quest" }))
+                continue;
+            if (std::find(seen.begin(), seen.end(), lowModel) != seen.end())
+                continue;
+            auto const box = BoxOf(tpl->entry);
+            if (box.first < 0.3f || box.first > 60.0f)
+                continue;
+            seen.push_back(lowModel);
+
+            House h;
+            h.entry = tpl->entry;
+            h.key = "d" + std::to_string(tpl->entry);
+            h.side = box.first;
+            h.centre = box.second;
+            h.building = false;
+            std::string const both = low + " " + lowModel;
+            if (Has(both, { "tree", "bush", "shrub", "plant", "flower", "mushroom", "vine", "grass", "fern", "hedge", "cactus", "palm", "stump", "log", "leaf", "root" }))
+                h.category = "Trees & Plants";
+            else if (Has(both, { "fountain", "water", "well", "pond", "waterfall", "lake" }))
+                h.category = "Water & Fountains";
+            else if (Has(both, { "rock", "stone", "boulder", "crystal", "cliff" }))
+                h.category = "Rocks & Stones";
+            else if (Has(both, { "fence", "gate", "post", "path", "road", "arch", "wall", "bridge", "stair", "step", "plank" }))
+                h.category = "Fences & Paths";
+            else if (Has(both, { "lamp", "lantern", "torch", "brazier", "candle", "light", "fire", "sconce", "chandelier" }))
+                h.category = "Lights";
+            else if (Has(both, { "chair", "bench", "table", "bed", "shelf", "cabinet", "rug", "book", "stool", "desk", "chest", "dresser", "throne", "couch", "pillow" }))
+                h.category = "Furniture";
+            else if (Has(both, { "banner", "flag", "statue", "sign", "totem", "tapestry", "monument", "obelisk", "idol", "trophy", "skull" }))
+                h.category = "Banners & Statues";
+            else if (Has(both, { "crate", "barrel", "sack", "box", "cart", "wagon", "keg", "basket", "bucket", "pot", "jar", "anvil", "forge" }))
+                h.category = "Crates & Tools";
+            else
+                h.category = "Other decor";
+            h.style = StyleOf(both);
+            size_t const slash = model.find_last_of("\\/");
+            std::string stem = model.substr(slash == std::string::npos ? 0 : slash + 1);
+            if (size_t dot = stem.rfind('.'); dot != std::string::npos)
+                stem.resize(dot);
+            std::replace(stem.begin(), stem.end(), '_', ' ');
+            h.label = stem;   // doodad names say more than the objects' names ("Elwynn Tree 01")
+            h.price = std::max<uint32>(1000, uint32(h.side * float(g_conf.decorPerYard)));
+            g_houses.push_back(h);
+        }
     }
 
     void BuildCatalogue()
@@ -926,7 +998,7 @@ namespace
         prop.id = g_nextPropId++;
         prop.entry = h.entry;
         float const a = p->GetOrientation();
-        float const ahead = h.side * 0.5f + 3.0f;
+        float const ahead = h.side * 0.5f + (h.building ? 3.0f : 1.5f);
         prop.x = p->GetPositionX() + std::cos(a) * ahead;
         prop.y = p->GetPositionY() + std::sin(a) * ahead;
         float const ground = p->GetMap()->GetHeight(PHASEMASK_NORMAL, prop.x, prop.y, p->GetPositionZ() + 5.0f, true, DEFAULT_HEIGHT_SEARCH);
@@ -1164,7 +1236,7 @@ namespace
         House const* building = def ? nullptr : FindHouse(key);
         if (!def && !building)
             return Err(p, "Unknown item.");
-        if (building && !site->plot)
+        if (building && building->building && !site->plot)
             return Err(p, "Buildings go on a plot, not into a camp.");
         if (MaxPropsOf(*site) && site->props.size() >= MaxPropsOf(*site))
             return Err(p, site->plot ? "Your plot is full. Expand it under Home for more room." : "Your camp is full.");
@@ -1477,12 +1549,17 @@ namespace
         g_conf.housePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.Price", 2500000);
         g_conf.houseChangePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.ChangePrice", 500000);
         g_conf.houseTravelCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.House.TravelCooldown", 600);
-        g_conf.plotMaxRadius = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.MaxRadius", 150.0f), g_conf.plotRadius, 250.0f);
+        // 0 = as far as the land is free (kept under 1000 yards so phases stay apart)
+        float const maxR = sConfigMgr->GetOption<float>("HearthAndHome.Plot.MaxRadius", 0.0f);
+        g_conf.plotMaxRadius = maxR <= 0.0f ? 1000.0f : std::clamp(maxR, g_conf.plotRadius, 1000.0f);
         g_conf.plotStep = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.ExpandStep", 15.0f), 5.0f, 100.0f);
         g_conf.plotGap = std::max(0.0f, sConfigMgr->GetOption<float>("HearthAndHome.Plot.Gap", 20.0f));
         g_conf.expandPrice = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.ExpandPrice", 500000);
-        g_conf.plotMaxPropsCap = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPropsCap", 1000);
+        g_conf.plotMaxPropsCap = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPropsCap", 0);
+        if (!g_conf.plotMaxPropsCap)
+            g_conf.plotMaxPropsCap = 100000;
         g_conf.structurePerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Building.PricePerYard", 20000);
+        g_conf.decorPerYard = sConfigMgr->GetOption<uint32>("HearthAndHome.Decor.PricePerYard", 2000);
         g_conf.maxPlots = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxPerAccount", 3), 1, 50);
         g_conf.pitchCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.Camp.PitchCooldown", 60);
         g_plotItemsText = sConfigMgr->GetOption<std::string>("HearthAndHome.Plot.Materials", "");
