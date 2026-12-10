@@ -538,13 +538,13 @@
         auto view = s_shopView.find(player->GetGUID());
         if (view == s_shopView.end())
             return nullptr;
-        WorldObject* near = ObjectAccessor::GetWorldObject(*player, view->second.object);
+        WorldObject* spot = ObjectAccessor::GetWorldObject(*player, view->second.object);
         auto shop = s_shops.find(view->second.shop);
-        if (!near || shop == s_shops.end()
-            || !player->IsWithinDistInMap(near, shop->second.account == player->GetSession()->GetAccountId() ? ServiceRangeOwner : ServiceRange))
+        if (!spot || shop == s_shops.end()
+            || !player->IsWithinDistInMap(spot, shop->second.account == player->GetSession()->GetAccountId() ? ServiceRangeOwner : ServiceRange))
             return nullptr;
         if (object)
-            *object = near;
+            *object = spot; // not "near": Windows headers define it as a macro
         return &shop->second;
     }
 

@@ -1145,7 +1145,7 @@
             if (!s_config.enabled || !s_loaded)
                 return;
             uint32 const focus = spell->GetSpellInfo()->RequiresSpellFocus;
-            bool near = false, allowed = false;
+            bool nearFocus = false, allowed = false; // not "near": Windows headers define it as a macro
             for (auto const& [placed, e] : s_extras)
             {
                 if (e.instance != player->GetInstanceId())
@@ -1156,14 +1156,14 @@
                     if (!go || go->GetGOInfo()->type != GAMEOBJECT_TYPE_SPELL_FOCUS || go->GetGOInfo()->spellFocus.focusId != focus
                         || !go->IsWithinDistInMap(player, float(go->GetGOInfo()->spellFocus.dist)))
                         continue;
-                    near = true;
+                    nearFocus = true;
                     House* house = HouseOfPlaced(placed);
                     auto d = s_displays.find(placed);
                     if (house && (d == s_displays.end() || MayUse(player, *house, d->second.access)))
                         allowed = true;
                 }
             }
-            if (near && !allowed)
+            if (nearFocus && !allowed)
                 res = SPELL_FAILED_REQUIRES_SPELL_FOCUS;
         }
     };
