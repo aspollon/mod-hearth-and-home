@@ -1,7 +1,7 @@
 // Esteria housing (wowdecomp docs/housing/). Houses in a per-house instance of a reused interior map; neighborhoods
 // (an account's own, or a guild's) each an instance of a neighborhood map, with every house's exterior and outdoor
 // decor spawned into it; decor as temporary GameObjects, edits over the HousingWire.h opcodes. Everything is off unless
-// EsteriaHousing.Enable = 1; with it off both core hooks stay null and the module does nothing.
+// HearthAndHome.Interior.Enable = 1; with it off both core hooks stay null and the module does nothing.
 //
 // All state lives on the world thread (PROCESS_THREADUNSAFE packets, gossip, teleports, map enter), so the maps below
 // are only guarded against the occasional map-thread caller by one mutex.
@@ -116,7 +116,7 @@ namespace
         uint32 id = 0, account = 0, roomTemplate = 0, roomId = 0, revision = 0;
         uint16 maxDecor = 0;
         uint8 floors = BaseFloors;    // floors above the ground it may build (housing_house_limits)
-        uint8 roomLimit = 0;          // rooms it may hold; 0: the realm's EsteriaHousing.MaxRooms
+        uint8 roomLimit = 0;          // rooms it may hold; 0: the realm's HearthAndHome.Interior.MaxRooms
         uint8 access = AccessParty;   // who else may go in (housing_permission)
         std::string owner;            // the owner's most played character, for visitors' lists
         int8 MaxLevel() const { return int8(floors - 1); }
@@ -644,7 +644,7 @@ namespace
                     s_stairs[{ f[0].Get<uint32>(), f[1].Get<uint32>(), f[2].Get<uint32>(), f[3].Get<uint8>() }] = f[4].Get<uint32>();
             } while (result->NextRow());
         if (!s_kinds.count(s_config.firstRoomKind))
-            LOG_ERROR("module", "housing: room kind {} (EsteriaHousing.FirstRoomKind) is missing", s_config.firstRoomKind);
+            LOG_ERROR("module", "housing: room kind {} (HearthAndHome.Interior.FirstRoomKind) is missing", s_config.firstRoomKind);
 
         // shortcut: every house and placement is held in memory from startup; load per account on login when the
         // house count outgrows a dev realm.
@@ -938,7 +938,7 @@ namespace
         LOG_INFO("module", "housing: loaded {} catalog entries, {} room templates, {} room kinds, {} houses, {} neighborhoods",
             s_catalog.size(), s_rooms.size(), s_kinds.size(), s_houses.size(), s_hoods.size());
         if (!DefaultRoom())
-            LOG_ERROR("module", "housing: room template {} (EsteriaHousing.RoomTemplate) is missing", s_config.roomTemplate);
+            LOG_ERROR("module", "housing: room template {} (HearthAndHome.Interior.RoomTemplate) is missing", s_config.roomTemplate);
     }
 
     // ---------------------------------------------------------------- world objects

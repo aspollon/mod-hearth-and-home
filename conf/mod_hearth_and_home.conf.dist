@@ -251,12 +251,48 @@ HearthAndHome.Decor.PricePerYard = 2000
 #    HearthAndHome.Interior.EditsPerSecond
 #        Description: Editor changes a player may send per second.
 #        Default:     8
+#
+#    HearthAndHome.Interior.RoomTemplate
+#        Description: Room template a new house starts with (housing_room_template).
+#        Default:     1
+#
+#    HearthAndHome.Interior.FirstRoomKind
+#        Description: Room kind of a new house's first room (housing_room_kind).
+#        Default:     1
+#
+#    HearthAndHome.Interior.PlotPrice
+#        Description: Copper a plot costs in a neighborhood (Esteria's instanced neighborhoods; open-world plots use
+#                     HearthAndHome.Plot.Price).
+#        Default:     1000000 (100 gold)
+#
+#    HearthAndHome.Interior.GuildNeighborhoodPrice
+#        Description: Copper a guild neighborhood costs, paid from the guild bank by the Guild Master.
+#        Default:     50000000 (5000 gold)
+#
+#    HearthAndHome.Interior.MaxAnimatedDisplays
+#        Description: Animated decor pieces (creatures and the like) one house may show at once.
+#        Default:     12
+#
+#    HearthAndHome.Interior.RepairDiscount
+#        Description: Percent off repairs at a house's repair station (0-25).
+#        Default:     10
+#
+#    HearthAndHome.Interior.HearthCooldownMinutes
+#        Description: Cooldown of the house hearthstone in minutes (1-1440).
+#        Default:     30
 
 HearthAndHome.Interior.Enable = 1
 HearthAndHome.Interior.StarterQuantity = 5
 HearthAndHome.Interior.MaxRooms = 16
 HearthAndHome.Interior.RoomPrice = 250000
 HearthAndHome.Interior.EditsPerSecond = 8
+HearthAndHome.Interior.RoomTemplate = 1
+HearthAndHome.Interior.FirstRoomKind = 1
+HearthAndHome.Interior.PlotPrice = 1000000
+HearthAndHome.Interior.GuildNeighborhoodPrice = 50000000
+HearthAndHome.Interior.MaxAnimatedDisplays = 12
+HearthAndHome.Interior.RepairDiscount = 10
+HearthAndHome.Interior.HearthCooldownMinutes = 30
 
 #
 #    HearthAndHome.Retail.Price

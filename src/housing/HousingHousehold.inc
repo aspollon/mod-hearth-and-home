@@ -206,7 +206,7 @@
             while (r->NextRow());
         if (QueryResult r = CharacterDatabase.Query("SELECT guid, house_id, placed_id FROM housing_hearth"))
             do s_hearth[r->Fetch()[0].Get<uint32>()] = { r->Fetch()[1].Get<uint32>(), r->Fetch()[2].Get<uint64>() }; while (r->NextRow());
-        // the House Hearthstone's cooldown is the realm's (EsteriaHousing.HearthCooldownMinutes)
+        // the House Hearthstone's cooldown is the realm's (HearthAndHome.Interior.HearthCooldownMinutes)
         if (auto* item = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(HouseHearthItem)))
             item->Spells[0].SpellCooldown = int32(s_config.hearthCooldown * MINUTE * IN_MILLISECONDS);
         LOG_INFO("module", "housing: {} storage chests, {} house hearthstone bindings, {} trainers", s_storages.size(), s_hearth.size(),

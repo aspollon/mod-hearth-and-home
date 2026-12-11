@@ -74,8 +74,6 @@ namespace
         float plotView = 120.0f;
         float plotMinDist = 100.0f;
         uint32 plotMaxProps = 120;
-        uint32 housePrice = 2500000;
-        uint32 houseChangePrice = 500000;
         uint32 houseTravelCooldown = 600;
         uint32 maxPlots = 3;
         uint32 maxBuilders = 10;
@@ -1813,8 +1811,6 @@ namespace
         g_conf.plotView = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.ViewDistance", 120.0f), g_conf.plotRadius + 5.0f, 250.0f);
         g_conf.plotMinDist = sConfigMgr->GetOption<float>("HearthAndHome.Plot.MinDistance", 100.0f);
         g_conf.plotMaxProps = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxProps", 120);
-        g_conf.housePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.Price", 2500000);
-        g_conf.houseChangePrice = sConfigMgr->GetOption<uint32>("HearthAndHome.House.ChangePrice", 500000);
         g_conf.houseTravelCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.House.TravelCooldown", 600);
         // 0 = as far as the land is free (kept under 1000 yards so phases stay apart)
         float const maxR = sConfigMgr->GetOption<float>("HearthAndHome.Plot.MaxRadius", 0.0f);
