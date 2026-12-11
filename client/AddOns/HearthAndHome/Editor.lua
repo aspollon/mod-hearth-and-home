@@ -975,7 +975,16 @@ function H.SetAbility(i)
   RedrawExpert()
 end
 
+-- Key bindings can't change in combat (protected call): the wanted state is applied when combat ends.
+local wantBound
+local bindWait = CreateFrame("Frame")
 local function Bind(on)
+  wantBound = on
+  if InCombatLockdown() then
+    bindWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+    return
+  end
+  bindWait:UnregisterEvent("PLAYER_REGEN_ENABLED")
   ClearOverrideBindings(abilityBar)
   if on then
     for i = 1, 5 do SetOverrideBindingClick(abilityBar, true, tostring(i), "HearthAndHomeAbility" .. i) end
@@ -985,6 +994,7 @@ local function Bind(on)
     SetOverrideBindingClick(abilityBar, true, "CTRL-D", "HearthAndHomeDuplicate")
   end
 end
+bindWait:SetScript("OnEvent", function() Bind(wantBound) end)
 
 function H.SetEditing(on)
   editing = on and Owner() or nil
