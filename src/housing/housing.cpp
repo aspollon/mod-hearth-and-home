@@ -1345,7 +1345,7 @@ namespace
     }
 
     std::unordered_map<uint32, uint32> s_siteRevision;   // site key -> edits seen, for the client's resync
-    std::unordered_map<ObjectGuid, uint32> s_siteSeen;   // player -> the site key their editor last heard about
+    std::unordered_map<ObjectGuid, uint64> s_siteSeen;   // player -> the site key (and size) their editor last heard about
     uint32 s_siteWatch = 0;
 
     void SendSiteState(Player* player, HHSite const& site)
@@ -1520,8 +1520,9 @@ namespace
             if (!player || !player->IsInWorld() || !s_hasUi.count(session->GetAccountId()) || HouseOfInstance(player->GetMap()))
                 continue;
             HHSite site;
-            uint32 const key = HHSiteOf(player, site) ? site.key : 0;
-            uint32& seen = s_siteSeen[player->GetGUID()];
+            // its size too: expanding a plot keeps the key, and the editor's outline must grow with it
+            uint64 const key = HHSiteOf(player, site) ? (uint64(site.key) | uint64(uint32(site.radius * 10.0f)) << 32) : 0;
+            uint64& seen = s_siteSeen[player->GetGUID()];
             if (seen != key)
             {
                 seen = key;

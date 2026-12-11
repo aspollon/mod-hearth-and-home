@@ -73,6 +73,7 @@ namespace
         float plotRadius = 45.0f;
         float plotView = 120.0f;
         float plotMinDist = 100.0f;
+        float plotMaxSpread = 8.0f;
         uint32 plotMaxProps = 120;
         uint32 houseTravelCooldown = 600;
         uint32 maxPlots = 3;
@@ -905,6 +906,26 @@ namespace
 
         if (!FreeBit(map->GetId(), p->GetPositionX(), p->GetPositionY(), ignoreKey))
             return "Too many camps and homes in this area.";
+
+        // A plot on a cliff or a steep hill: sample the ground over its inner half (like Esteria's world homes).
+        if (forPlot && g_conf.plotMaxSpread > 0.0f)
+        {
+            float low = ground, high = ground;
+            float const reach = g_conf.plotRadius * 0.5f;
+            for (int ring = 1; ring <= 2; ++ring)
+                for (int step = 0; step < 8; ++step)
+                {
+                    float const a = step * 0.785398163f, r = reach * ring / 2.0f;
+                    float const h = map->GetHeight(p->GetPhaseMask(), p->GetPositionX() + r * std::cos(a), p->GetPositionY() + r * std::sin(a),
+                        ground + 15.0f, true, 40.0f);
+                    if (h <= INVALID_HEIGHT)
+                        return "The ground here is too uneven for a home.";
+                    low = std::min(low, h);
+                    high = std::max(high, h);
+                }
+            if (high - low > g_conf.plotMaxSpread)
+                return "The ground here is too steep for a home. Find flatter land.";
+        }
         return "";
     }
 
@@ -1810,6 +1831,7 @@ namespace
         g_conf.plotRadius = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.Radius", 45.0f), 20.0f, 80.0f);
         g_conf.plotView = std::clamp(sConfigMgr->GetOption<float>("HearthAndHome.Plot.ViewDistance", 120.0f), g_conf.plotRadius + 5.0f, 250.0f);
         g_conf.plotMinDist = sConfigMgr->GetOption<float>("HearthAndHome.Plot.MinDistance", 100.0f);
+        g_conf.plotMaxSpread = sConfigMgr->GetOption<float>("HearthAndHome.Plot.MaxHeightSpread", 8.0f);
         g_conf.plotMaxProps = sConfigMgr->GetOption<uint32>("HearthAndHome.Plot.MaxProps", 120);
         g_conf.houseTravelCooldown = sConfigMgr->GetOption<uint32>("HearthAndHome.House.TravelCooldown", 600);
         // 0 = as far as the land is free (kept under 1000 yards so phases stay apart)

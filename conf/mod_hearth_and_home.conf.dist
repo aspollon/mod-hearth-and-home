@@ -158,6 +158,13 @@ HearthAndHome.Plot.ViewDistance = 120
 HearthAndHome.Plot.MinDistance = 100
 
 #
+#    HearthAndHome.Plot.MaxHeightSpread
+#        Description: Yards the ground may rise and fall across a new plot's inner half. 0 = no check.
+#        Default:     8
+
+HearthAndHome.Plot.MaxHeightSpread = 8
+
+#
 #    HearthAndHome.Plot.MaxProps
 #        Description: Pieces a plot holds, the house included.
 #        Default:     120
