@@ -3989,6 +3989,13 @@ namespace
             if (!IsHousingMap(map->GetId()))
                 return;
             s_pending.erase(player->GetGUID());
+            // A login inside a house starts at its door instead: the client would stand the player before the rooms'
+            // collision exists, and they fall out under the house.
+            if (player->GetSession()->PlayerLoading())
+            {
+                ChatHandler(player->GetSession()).SendSysMessage("Hearth & Home: you wake up outside your door.");
+                return SendAway(player, true);
+            }
             House* house = HouseOfInstance(map);
             if (!house) // The interior map is reserved for houses
                 return SendAway(player, false);
