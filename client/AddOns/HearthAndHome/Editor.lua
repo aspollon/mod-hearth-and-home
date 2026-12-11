@@ -859,13 +859,29 @@ local function CursorFloor()
   return x, y, z
 end
 
+-- Tall or raised decor (trees, shelves) is clicked on its body, far from its foot: test the cursor's ray against it.
+local function NearestOnRay()
+  local sx, sy, sz, ex, ey, ez = HearthAndHome_GetCursorRay()
+  if not sx or not H.Gizmo.LineRay then return end
+  local dx, dy, dz = ex - sx, ey - sy, ez - sz
+  local n = math.sqrt(dx * dx + dy * dy + dz * dz)
+  if n < 1e-6 then return end
+  local o, dir, best, bestT = { sx, sy, sz }, { dx / n, dy / n, dz / n }, nil, math.huge
+  for _, d in ipairs(state and state.decor or {}) do
+    local size = d.scale or 1
+    local s, t, gap = H.Gizmo.LineRay({ d.x, d.y, d.z }, { 0, 0, 1 }, o, dir)
+    if s and t > 0 and t < bestT and s > -0.5 and s < 6 * size and gap < 1.5 * size then best, bestT = d, t end
+  end
+  return best
+end
+
 local function Nearest(x, y, z)
   local best, bestDistance = nil, PICK * PICK
   for _, d in ipairs(state and state.decor or {}) do
     local distance = (d.x - x) ^ 2 + (d.y - y) ^ 2
     if distance < bestDistance and math.abs(d.z - z) < 3 then best, bestDistance = d, distance end
   end
-  return best
+  return best or NearestOnRay()
 end
 
 local function AbilityTool()
