@@ -1511,6 +1511,25 @@ namespace
     }
 
     // Stepping onto or off a camp or plot tells the editor, which only learns of houses from the server.
+    // After a login inside a house the client can stand the player before the room pieces' collision exists, and they
+    // fall out under the house (onto the Stockade's map below, or into the void): put anyone below the basement back.
+    void CatchFallers()
+    {
+        for (auto const& [id, session] : sWorldSessionMgr->GetAllSessions())
+        {
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!player || !player->IsInWorld() || player->IsBeingTeleported())
+                continue;
+            House* house = HouseOfInstance(player->GetMap());
+            RoomTemplate const* t = house ? Room(*house) : nullptr;
+            if (!t || player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
+                continue;
+            if (!player->IsAlive())
+                player->ResurrectPlayer(1.0f);
+            player->NearTeleportTo(t->entry[0], t->entry[1], t->entry[2] + 0.5f, t->entry[3]);
+        }
+    }
+
     void WatchSites()
     {
         s_siteWatch = 0;
@@ -3899,7 +3918,10 @@ namespace
             if (s_loaded)
                 TrainingTick(diff);
             if (s_config.enabled && s_loaded && (s_siteWatch += diff) >= 1000)
+            {
                 WatchSites();
+                CatchFallers();
+            }
             for (auto it = s_catalogDue.begin(); it != s_catalogDue.end();)
             {
                 if (it->second > diff)
