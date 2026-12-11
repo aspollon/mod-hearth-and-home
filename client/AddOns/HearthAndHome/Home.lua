@@ -439,7 +439,12 @@ loader:SetScript("OnEvent", function() HearthAndHomeDB = HearthAndHomeDB or {}; 
 SLASH_HEARTHANDHOME1 = "/hh"
 SLASH_HEARTHANDHOME2 = "/camp"
 SLASH_HEARTHANDHOME3 = "/hearth"
-SlashCmdList.HEARTHANDHOME = function()
+SlashCmdList.HEARTHANDHOME = function(msg)
   local s = HearthAndHome_IsAvailable and HearthAndHome_IsAvailable() and HearthAndHome_GetState and HearthAndHome_GetState()
+  -- /hh leave: out of any house, whatever the panels show
+  if (msg or ""):lower():match("^%s*leave") then
+    if s and s.inHouse and not s.outdoors and HearthAndHome_Leave then HearthAndHome_Leave() else DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Hearth & Home:|r you are not inside a house.") end
+    return
+  end
   if s and s.inHouse and s.isOwner and H.SetMode then H.SetMode("decor") else H.ToggleHome() end
 end

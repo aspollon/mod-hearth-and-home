@@ -1071,3 +1071,15 @@ SlashCmdList.HEARTHANDHOMEEDITOR = function()
   if not Owner() then return H.ToggleHome and H.ToggleHome() end
   H.SetEditing(not editing)
 end
+
+-- After /reload the exe still holds the house but sends no event: read its state so the controls (and Leave House)
+-- come back, instead of leaving the player stuck inside without them.
+local boot = CreateFrame("Frame")
+boot:RegisterEvent("PLAYER_ENTERING_WORLD")
+boot:SetScript("OnEvent", function()
+  if not HearthAndHome_IsAvailable() then return end
+  local handler = controls:GetScript("OnEvent")
+  local list = HearthAndHome_GetCatalog()
+  if #catalog == 0 and type(list) == "table" and #list > 0 then handler(controls, "HEARTH_AND_HOME_CATALOG") end
+  handler(controls, "HEARTH_AND_HOME_STATE")
+end)
