@@ -1698,8 +1698,14 @@ namespace
         if (st.ownsPhase)
         {
             st.ownsPhase = false;
-            if (!p->IsGameMaster() && !p->GetPhaseByAuras())
-                p->SetPhaseMask(PHASEMASK_NORMAL, true);
+            if (p->IsGameMaster())
+                return;
+            uint32 mask = p->GetPhaseMask();
+            uint32 clean = mask;
+            for (uint32 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
+                clean &= ~(1u << bit);
+            if (clean != mask)
+                p->SetPhaseMask(clean, true);
         }
     }
 
@@ -1713,17 +1719,18 @@ namespace
             if (Standing(c) && c.map == mapId && Dist2D(c.x, c.y, px, py) <= ViewOf(c))
                 Materialise(c, p->GetMap());
 
-        // GM vision and quest phasing own the mask; never overwrite them
-        if (p->IsGameMaster() || p->GetPhaseByAuras())
+        // GM vision owns the mask; never overwrite it. Quest phasing may use other bits, so only the camp/plot
+        // bits are cleared here and ORed back below.
+        if (p->IsGameMaster())
         {
             st.campAccount = 0;
             st.ownsPhase = false;
             return;
         }
-        if (!st.ownsPhase && p->GetPhaseMask() != PHASEMASK_NORMAL)
-            return;
 
-        uint32 want = PHASEMASK_NORMAL;
+        uint32 want = p->GetPhaseMask();
+        for (uint32 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
+            want &= ~(1u << bit);
         Camp* nearest = nullptr;
         float best = 1e9f;
         bool byFire = false;
@@ -2197,8 +2204,16 @@ public:
             return;
         if (it->second.rests && !InCapital(player))
             player->RemoveRestFlag(REST_FLAG_IN_CITY);
-        if (it->second.ownsPhase && !player->IsGameMaster() && !player->GetPhaseByAuras())
-            player->SetPhaseMask(PHASEMASK_NORMAL, false);   // keeps the camp bit out of the saved character
+        if (it->second.ownsPhase && !player->IsGameMaster())
+        {
+            // keeps only the camp bit out of the saved character; quest phasing stays
+            uint32 mask = player->GetPhaseMask();
+            uint32 clean = mask;
+            for (uint32 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
+                clean &= ~(1u << bit);
+            if (clean != mask)
+                player->SetPhaseMask(clean, false);
+        }
         g_state.erase(it);
     }
 };
