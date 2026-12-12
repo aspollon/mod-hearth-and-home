@@ -157,7 +157,8 @@ namespace
     // Hearth & Home: accounts the owner shared a plot with build inside the house too.
     bool (*s_mayBuild)(uint32 owner, uint32 account) = nullptr;
     uint32 (*s_doorOwner)(GameObject const* door) = nullptr;   // the plot owner's account, 0 when not a plot's door
-    std::string HHEnterOwned(Player* player, uint32 owner);
+    uint32 (*s_doorProp)(GameObject const* door) = nullptr;    // the retail house prop the door belongs to, 0 when unknown
+    std::string HHEnterOwned(Player* player, uint32 owner, uint32 propId = 0);
     template <typename H> bool Builds(H const& house, uint32 account)
     {
         return house.account == account || (s_mayBuild && s_mayBuild(house.account, account));
@@ -3845,7 +3846,8 @@ namespace
                 if (s_config.enabled && s_loaded && s_doorOwner)
                     if (uint32 const owner = s_doorOwner(go))
                     {
-                        std::string const error = HHEnterOwned(player, owner);
+                        uint32 const prop = s_doorProp ? s_doorProp(go) : 0;
+                        std::string const error = HHEnterOwned(player, owner, prop);
                         if (!error.empty())
                             ChatHandler(player->GetSession()).SendNotification("%s", error.c_str());
                     }
@@ -4353,7 +4355,7 @@ void HHHousingForgetHouse(uint32 propId)
 
 namespace
 {
-    std::string HHEnterOwned(Player* player, uint32 owner, uint32 propId = 0)
+    std::string HHEnterOwned(Player* player, uint32 owner, uint32 propId)
     {
         uint32 const account = player->GetSession()->GetAccountId();
         return HHHousingEnter(player, owner, owner != account && s_mayBuild && s_mayBuild(owner, account), propId);
@@ -4364,6 +4366,12 @@ void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door))
 {
     std::lock_guard<std::recursive_mutex> guard(s_lock);
     s_doorOwner = resolve;
+}
+
+void HHHousingSetDoorPropResolver(uint32 (*resolve)(GameObject const* door))
+{
+    std::lock_guard<std::recursive_mutex> guard(s_lock);
+    s_doorProp = resolve;
 }
 
 // Hearth & Home: into the house of `owner`'s account (claimed on its owner's first visit). Empty on success.

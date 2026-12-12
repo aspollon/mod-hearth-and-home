@@ -42,6 +42,7 @@ std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint3
 void HHHousingSetRefresh(void (*refresh)(uint32 propId));
 void HHHousingForgetHouse(uint32 propId);
 void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door));
+void HHHousingSetDoorPropResolver(uint32 (*resolve)(GameObject const* door));
 void HHHousingSetBuilderCheck(bool (*check)(uint32 owner, uint32 account));
 
 namespace
@@ -1636,6 +1637,21 @@ namespace
         return 0;
     }
 
+    // The retail house prop whose door this is, so an account with several houses enters the one on this plot.
+    uint32 DoorProp(GameObject const* door)
+    {
+        for (auto const& [key, c] : g_camps)
+        {
+            if (!c.plot || c.map != door->GetMapId())
+                continue;
+            for (Prop const& prop : c.props)
+                if (IsRetail(prop.entry) && (prop.live == door->GetGUID()
+                    || std::find(prop.extra.begin(), prop.extra.end(), door->GetGUID()) != prop.extra.end()))
+                    return prop.id;
+        }
+        return 0;
+    }
+
     // The retail house of the plot under the player's feet: its owner's, entered by the owner and the plot's builders.
     void OpHouse(Player* p)
     {
@@ -2243,6 +2259,7 @@ public:
         LoadCamps();
         HHHousingSetBuilderCheck(SharesWith);
         HHHousingSetDoorResolver(DoorOwner);
+        HHHousingSetDoorPropResolver(DoorProp);
         HHHousingSetRefresh(RespawnRetail);
     }
 
