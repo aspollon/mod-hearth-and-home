@@ -742,7 +742,17 @@ namespace
             return;
         for (Prop& prop : camp.props)
         {
-            if (prop.live && map->GetGameObject(prop.live))
+            // A retail house is several game objects in different grids: one unloaded wall means the whole prop is
+            // incomplete, so take the rest down and build it again instead of trusting the main piece alone.
+            bool alive = prop.live && map->GetGameObject(prop.live) != nullptr;
+            if (alive)
+                for (ObjectGuid const& guid : prop.extra)
+                    if (!map->GetGameObject(guid))
+                    {
+                        alive = false;
+                        break;
+                    }
+            if (alive)
                 continue;
             SpawnProp(map, prop, 1u << camp.bit);
         }
