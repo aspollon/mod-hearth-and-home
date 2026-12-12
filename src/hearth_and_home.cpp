@@ -32,6 +32,7 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <vector>
@@ -723,8 +724,18 @@ namespace
     {
         Despawn(map, prop);
         std::vector<ObjectGuid> all = SpawnAll(map, prop.entry, prop.id, prop.x, prop.y, prop.z, prop.o, phaseMask);
+        static std::set<uint32> s_warned; // once per prop, not every tick
         if (all.empty())
+        {
+            if (s_warned.insert(prop.id).second)
+                LOG_ERROR("module", "Hearth & Home: prop {} (entry {}) at {:.0f}, {:.0f}, {:.0f} could not be built", prop.id,
+                    prop.entry, prop.x, prop.y, prop.z);
             return;
+        }
+        static std::set<uint32> s_built;
+        if (s_warned.erase(prop.id) | s_built.insert(prop.id).second)
+            LOG_ERROR("module", "Hearth & Home: prop {} (entry {}) built with {} pieces in phase mask {} on map {}", prop.id,
+                prop.entry, all.size(), phaseMask, map->GetId());
         prop.live = all.front();
         prop.extra.assign(all.begin() + 1, all.end());
     }

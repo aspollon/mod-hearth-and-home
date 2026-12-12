@@ -4121,6 +4121,28 @@ namespace
             PushMerchantNames(player, map);
             PushDisplayNames(player, map);
             SendState(player);
+            if (loading)
+                HoldUntilFloors(player);
+        }
+
+        // The rooms reach the client after a login: hold the character in the air until the floors exist, then stand
+        // them at the door (a login straight onto missing floors fell through the house).
+        static void HoldUntilFloors(Player* player)
+        {
+            player->SetDisableGravity(true);
+            player->SetControlled(true, UNIT_STATE_ROOT);
+            ObjectGuid const guid = player->GetGUID();
+            player->m_Events.AddEventAtOffset([guid]() {
+                std::lock_guard<std::recursive_mutex> guard(s_lock);
+                Player* p = ObjectAccessor::FindPlayer(guid);
+                if (!p || !p->IsInWorld())
+                    return;
+                p->SetControlled(false, UNIT_STATE_ROOT);
+                p->SetDisableGravity(false);
+                House const* house = HouseOfInstance(p->GetMap());
+                if (RoomTemplate const* t = house ? Room(*house) : nullptr)
+                    p->NearTeleportTo(t->entry[0], t->entry[1], t->entry[2], t->entry[3]);
+            }, 4s);
         }
 
         void OnDestroyInstance(MapInstanced* /*mapInstanced*/, Map* map) override
