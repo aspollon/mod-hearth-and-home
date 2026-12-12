@@ -36,7 +36,7 @@
 #include <unordered_map>
 #include <vector>
 
-std::string HHHousingEnter(Player* player, uint32 owner, bool builder);   // housing/housing.cpp
+std::string HHHousingEnter(Player* player, uint32 owner, bool builder, uint32 propId = 0);   // housing/housing.cpp
 std::vector<std::pair<uint32, std::string>> HHExteriorStyles();
 std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint32 style, uint32 mapId, float x, float y, float z, float yaw);
 void HHHousingSetRefresh(void (*refresh)(uint32 propId));
@@ -1252,7 +1252,11 @@ namespace
         DropGhost(account);
         Map* map = CampMap(it->second);
         for (Prop& prop : it->second.props)
+        {
             Despawn(map, prop);
+            if (IsRetail(prop.entry)) // its plot style and interior binding go with the plot
+                HHHousingForgetHouse(prop.id);
+        }
         g_camps.erase(it);
         CharacterDatabase.Execute("DELETE FROM hh_plot_prop WHERE plot = {}", plotId);
         CharacterDatabase.Execute("DELETE FROM hh_plot_helper WHERE plot = {}", plotId);
@@ -1631,7 +1635,7 @@ namespace
         if (Throttled(p))
             return;
         uint32 const account = p->GetSession()->GetAccountId();
-        std::string const error = HHHousingEnter(p, c->account, c->account != account && IsBuilder(*c, account));
+        std::string const error = HHHousingEnter(p, c->account, c->account != account && IsBuilder(*c, account), c->house);
         if (!error.empty())
             Err(p, error);
     }
@@ -1701,6 +1705,14 @@ namespace
 
     void UpdatePlayer(Player* p, PlayerState& st)
     {
+        uint32 const mapId = p->GetMapId();
+        float const px = p->GetPositionX(), py = p->GetPositionY();
+        // A grid unload takes our objects away while the site is still in view. Put them back every tick, also for
+        // GMs and quest-phased characters, whose phase mask this function must not change.
+        for (auto& [key, c] : g_camps)
+            if (Standing(c) && c.map == mapId && Dist2D(c.x, c.y, px, py) <= ViewOf(c))
+                Materialise(c, p->GetMap());
+
         // GM vision and quest phasing own the mask; never overwrite them
         if (p->IsGameMaster() || p->GetPhaseByAuras())
         {
@@ -1711,8 +1723,6 @@ namespace
         if (!st.ownsPhase && p->GetPhaseMask() != PHASEMASK_NORMAL)
             return;
 
-        uint32 const mapId = p->GetMapId();
-        float const px = p->GetPositionX(), py = p->GetPositionY();
         uint32 want = PHASEMASK_NORMAL;
         Camp* nearest = nullptr;
         float best = 1e9f;
@@ -1747,12 +1757,7 @@ namespace
             return DropCamp(p, st);
 
         if (p->GetPhaseMask() != want)
-        {
-            for (auto& [key, c] : g_camps)
-                if (Standing(c) && c.map == mapId && Dist2D(c.x, c.y, px, py) <= ViewOf(c))
-                    Materialise(c, p->GetMap());
             p->SetPhaseMask(want, true);
-        }
         st.ownsPhase = true;
         st.campAccount = nearest->account;
 
@@ -2164,6 +2169,14 @@ public:
         PlayerState& st = g_state[player->GetGUID()];
         st = PlayerState();
         st.timer = LOGIN_DELAY_MS;
+        // A crash inside a camp leaves its phase bit in the character. Clear only the camp/plot bits, never quest
+        // phasing, so the ordinary path below applies the site the player actually stands on.
+        uint32 const mask = player->GetPhaseMask();
+        uint32 clean = mask;
+        for (uint32 bit = g_conf.bitMin; bit <= g_conf.bitMax; ++bit)
+            clean &= ~(1u << bit);
+        if (clean != mask && !player->IsGameMaster() && !player->GetPhaseByAuras())
+            player->SetPhaseMask(clean, false);
     }
 
     void OnPlayerMapChanged(Player* player) override

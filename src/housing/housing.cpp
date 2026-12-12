@@ -548,6 +548,9 @@ namespace
         s_favorites.clear();
         s_recent.clear();
         s_accountName.clear();
+        s_hhPlots.clear();
+        s_hhLotHouse.clear();
+        s_lastHouse.clear();
 
         if (QueryResult result = WorldDatabase.Query("SELECT decor_id, model_fdid, display_id, gameobject_entry, name, "
             "category, surface, min_scale, max_scale FROM housing_decor_catalog WHERE enabled = 1"))
@@ -898,6 +901,23 @@ namespace
                 s_plotHouse[lot] = f[2].Get<uint32>();
                 s_houseLots[f[2].Get<uint32>()].insert(lot);
             } while (result->NextRow());
+        // Hearth & Home plots: the exterior prop is saved in hh_plot_prop, the interior binding here.
+        if (QueryResult result = CharacterDatabase.Query("SELECT prop_id, house_id FROM housing_open_plot"))
+            do
+            {
+                Field* f = result->Fetch();
+                uint32 const house = f[1].Get<uint32>();
+                if (s_houses.count(house))
+                    s_hhLotHouse[{ HHLotTag | f[0].Get<uint32>(), 0 }] = house;
+            } while (result->NextRow());
+        if (QueryResult result = CharacterDatabase.Query("SELECT guid, house_id FROM housing_last_house"))
+            do
+            {
+                Field* f = result->Fetch();
+                uint32 const house = f[1].Get<uint32>();
+                if (s_houses.count(house))
+                    s_lastHouse[ObjectGuid::Create<HighGuid::Player>(f[0].Get<uint32>())] = house;
+            } while (result->NextRow());
 
         if (QueryResult result = CharacterDatabase.Query("SELECT MAX(room_id) FROM housing_room"))
             s_nextRoomId = std::max<uint32>(1, result->Fetch()[0].Get<uint32>() + 1);
@@ -1169,13 +1189,33 @@ namespace
         }
     }
 
+    // A grid unload deletes our decor (it has no world DB row), so put back anything that is no longer on the map.
+    // Every kind of placement registers its guid in s_spawned, merchants and training dummies included.
+    void PopulateDecor(Map* map, House const& house)
+    {
+        auto& spawned = s_spawned[map->GetInstanceId()];
+        for (auto const& [id, p] : house.placed)
+        {
+            auto it = spawned.find(id);
+            if (it != spawned.end())
+            {
+                bool const alive = it->second.IsGameObject() ? map->GetGameObject(it->second) != nullptr
+                    : map->GetCreature(it->second) != nullptr;
+                if (alive)
+                    continue;
+                spawned.erase(it);
+            }
+            Spawn(map, p);
+        }
+    }
+
     void Populate(Map* map, House const& house)
     {
-        if (!s_populated.insert(map->GetInstanceId()).second)
-            return;
-        SpawnRooms(map, house);
-        for (auto const& [id, p] : house.placed)
-            Spawn(map, p);
+        if (s_populated.insert(map->GetInstanceId()).second)
+            SpawnRooms(map, house);
+        // Decor is checked every time: the first player to enter fills the instance, and the one-second sweep below
+        // puts back pieces a grid unload took away while the instance stayed alive.
+        PopulateDecor(map, house);
         LOG_INFO("module", "housing: house {} populated instance {} with {} decor and {} rooms", house.id,
             map->GetInstanceId(), house.placed.size(), house.rooms.size());
     }
@@ -1510,6 +1550,20 @@ namespace
             p.decorId, p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2], p.rot[3], p.scale);
     }
 
+    // A live house instance keeps its furniture: a grid unload removes the objects without destroying the map, and the
+    // client then shows an empty room until the player leaves and comes back. Check every second.
+    void SweepHomes()
+    {
+        for (auto const& [houseId, instance] : s_houseInstance)
+        {
+            auto house = s_houses.find(houseId);
+            RoomTemplate const* room = house == s_houses.end() ? nullptr : Room(house->second);
+            Map* map = room ? sMapMgr->FindMap(room->mapId, instance) : nullptr;
+            if (map)
+                PopulateDecor(map, house->second);
+        }
+    }
+
     // Stepping onto or off a camp or plot tells the editor, which only learns of houses from the server.
     // After a login inside a house the client can stand the player before the room pieces' collision exists, and they
     // fall out under the house (onto the Stockade's map below, or into the void): put anyone below the basement back.
@@ -1522,7 +1576,20 @@ namespace
                 continue;
             House* house = HouseOfInstance(player->GetMap());
             RoomTemplate const* t = house ? Room(*house) : nullptr;
-            if (!t || player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
+            if (!t)
+            {
+                // No house owns this housing instance (a stock map or one the core made on login): there is nothing
+                // to stand on, so go home instead of falling into the void.
+                if (IsHousingMap(player->GetMapId()))
+                {
+                    if (!player->IsAlive())
+                        player->ResurrectPlayer(1.0f);
+                    player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY,
+                        player->m_homebindZ, player->GetOrientation());
+                }
+                continue;
+            }
+            if (player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
                 continue;
             if (!player->IsAlive())
                 player->ResurrectPlayer(1.0f);
@@ -1621,6 +1688,12 @@ namespace
             return SiteEdit(session, e, site);
         }
         bool const outdoors = plot != nullptr;
+        if (house && !outdoors && !house->roomId)
+        {
+            // indoor decor rows reference the house's first room; without one the insert would fail silently
+            ChatHandler(session).SendNotification("This house has no room to furnish yet.");
+            return SendAck(session, e.seq, NotInHouse, house->revision, e.placedId, nullptr);
+        }
         std::map<uint64, Placed>* decor = house ? (outdoors ? &house->outdoor[hood] : &house->placed) : nullptr;
         EditSession& state = s_editSessions[account];
         uint64 const now = GameTime::GetGameTimeMS().count();
@@ -1914,6 +1987,8 @@ namespace
         }
         House const* inside = HouseOfInstance(player->GetMap());
         s_pending[player->GetGUID()] = house.id;
+        CharacterDatabase.Execute("REPLACE INTO housing_last_house (guid, house_id, updated_at) VALUES ({}, {}, {})",
+            player->GetGUID().GetCounter(), house.id, uint32(GameTime::GetGameTime().count()));
         LOG_INFO("module", "housing: {} enters house {} (owner account {})", player->GetName(), house.id, house.account);
         // from another house: the same map, but that house's instance
         Position const door(room->entry[0], room->entry[1], room->entry[2], room->entry[3]);
@@ -3492,7 +3567,7 @@ namespace
                 // Hearth & Home: nothing to buy; Enter goes into the plot owner's house
                 if (auto it = s_hhLotHouse.find(lot); action == ActionEnterPlot && it != s_hhLotHouse.end() && s_houses.count(it->second))
                 {
-                    std::string const error = HHEnterOwned(player, s_houses[it->second].account);
+                    std::string const error = HHEnterOwned(player, s_houses[it->second].account, lot.first & ~HHLotTag);
                     if (!error.empty())
                         ChatHandler(session).SendNotification("%s", error.c_str());
                 }
@@ -3920,6 +3995,7 @@ namespace
             if (s_config.enabled && s_loaded && (s_siteWatch += diff) >= 1000)
             {
                 WatchSites();
+                SweepHomes();
                 CatchFallers();
             }
             for (auto it = s_catalogDue.begin(); it != s_catalogDue.end();)
@@ -3989,19 +4065,40 @@ namespace
             if (!IsHousingMap(map->GetId()))
                 return;
             s_pending.erase(player->GetGUID());
-            // A login inside a house starts at its door instead: the client would stand the player before the rooms'
-            // collision exists, and they fall out under the house.
-            if (player->GetSession()->PlayerLoading())
-            {
-                ChatHandler(player->GetSession()).SendSysMessage("Hearth & Home: you wake up outside your door.");
-                return SendAway(player, true);
-            }
+            bool const loading = player->GetSession()->PlayerLoading();
             House* house = HouseOfInstance(map);
+            if (!house && loading)
+            {
+                // After a restart the core can make the instance without asking our picker. Housing maps are only
+                // used for houses, so put the instance back together from the last house this character was in (the
+                // owner's own house when there is none) instead of dropping them into an empty map.
+                auto last = s_lastHouse.find(player->GetGUID());
+                if (last != s_lastHouse.end() && s_houses.count(last->second))
+                    house = &s_houses[last->second];
+                else if (House* own = HouseOfAccount(player->GetSession()->GetAccountId()))
+                    house = own;
+                if (house)
+                {
+                    s_houseInstance[house->id] = map->GetInstanceId();
+                    s_instanceHouse[map->GetInstanceId()] = house->id;
+                }
+            }
             if (!house) // The interior map is reserved for houses
+            {
+                // Nothing to stand on: leave at once, not after the one-second event (the client may already fall).
+                if (loading)
+                {
+                    player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY,
+                        player->m_homebindZ, player->GetOrientation());
+                    return;
+                }
                 return SendAway(player, false);
+            }
             if (!MayEnter(player, *house)) // relogged into a house its owner has since closed to them
                 return SendAway(player, true);
             s_lastHouse[player->GetGUID()] = house->id;
+            CharacterDatabase.Execute("REPLACE INTO housing_last_house (guid, house_id, updated_at) VALUES ({}, {}, {})",
+                player->GetGUID().GetCounter(), house->id, uint32(GameTime::GetGameTime().count()));
             if (house->account == player->GetSession()->GetAccountId())
             {
                 CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
@@ -4147,7 +4244,7 @@ namespace
 
 // Hearth & Home: a retail exterior as pieces, for a plot in the open world (Esteria's Exterior() with default parts).
 
-std::string HHHousingEnter(Player* player, uint32 owner, bool builder);
+std::string HHHousingEnter(Player* player, uint32 owner, bool builder, uint32 propId = 0);
 
 std::vector<std::pair<uint32, std::string>> HHExteriorStyles()
 {
@@ -4197,6 +4294,7 @@ std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint3
     plot.map = uint16(mapId);
     plot.house[0] = x; plot.house[1] = y; plot.house[2] = z; plot.house[3] = yaw;
     plot.corner[0] = x + std::cos(yaw) * 12.0f; plot.corner[1] = y + std::sin(yaw) * 12.0f; plot.corner[2] = z; plot.corner[3] = yaw;
+    plot.exit[0] = plot.corner[0]; plot.exit[1] = plot.corner[1]; plot.exit[2] = plot.corner[2];
     if (!s_plotLook.count(lot))
     {
         PlotLook look;
@@ -4205,11 +4303,21 @@ std::string HHHousingOpenPlot(Player* player, uint32 propId, uint32 owner, uint3
         CharacterDatabase.Execute("REPLACE INTO housing_plot_style (neighborhood_id, plot, style, offset_x, offset_y, turn, offset_z, "
             "scale) VALUES ({}, 0, {}, 0, 0, 0, 0, 1)", lot.first, style);
     }
-    House* house = HouseOfAccount(owner);
+    House* house = nullptr;
+    if (auto it = s_hhLotHouse.find(lot); it != s_hhLotHouse.end() && s_houses.count(it->second))
+        house = &s_houses[it->second];
+    if (!house)
+        house = HouseOfAccount(owner);
     if (!house && owner == player->GetSession()->GetAccountId())
         house = Claim(player);
     if (house)
+    {
         s_hhLotHouse[lot] = house->id;
+        // The plot's exterior prop outlives the window; keep the interior bound to it across restarts.
+        if (propId)
+            CharacterDatabase.Execute("REPLACE INTO housing_open_plot (prop_id, house_id, updated_at) VALUES ({}, {}, {})",
+                propId, house->id, uint32(GameTime::GetGameTime().count()));
+    }
     s_plotView[player->GetGUID()] = lot;
     SendPlot(player, lot, plot);
     return "";
@@ -4229,16 +4337,17 @@ void HHHousingForgetHouse(uint32 propId)
     s_plotLook.erase(lot);
     s_hhPlots.erase(lot);
     s_hhLotHouse.erase(lot);
+    CharacterDatabase.Execute("DELETE FROM housing_open_plot WHERE prop_id = {}", propId);
     for (char const* table : { "housing_plot_style", "housing_plot_fixture", "housing_plot_spot" })
         CharacterDatabase.Execute("DELETE FROM {} WHERE neighborhood_id = {}", table, lot.first);
 }
 
 namespace
 {
-    std::string HHEnterOwned(Player* player, uint32 owner)
+    std::string HHEnterOwned(Player* player, uint32 owner, uint32 propId = 0)
     {
         uint32 const account = player->GetSession()->GetAccountId();
-        return HHHousingEnter(player, owner, owner != account && s_mayBuild && s_mayBuild(owner, account));
+        return HHHousingEnter(player, owner, owner != account && s_mayBuild && s_mayBuild(owner, account), propId);
     }
 }
 
@@ -4249,7 +4358,8 @@ void HHHousingSetDoorResolver(uint32 (*resolve)(GameObject const* door))
 }
 
 // Hearth & Home: into the house of `owner`'s account (claimed on its owner's first visit). Empty on success.
-std::string HHHousingEnter(Player* player, uint32 owner, bool builder)
+// A plot's retail prop picks the exact house when several belong to one account.
+std::string HHHousingEnter(Player* player, uint32 owner, bool builder, uint32 propId)
 {
     std::lock_guard<std::recursive_mutex> guard(s_lock);
     if (!s_config.enabled || !s_loaded || !DefaultRoom())
@@ -4257,7 +4367,12 @@ std::string HHHousingEnter(Player* player, uint32 owner, bool builder)
     if (HouseOfInstance(player->GetMap()))
         return "You are inside a house already.";
     uint32 const account = player->GetSession()->GetAccountId();
-    House* house = HouseOfAccount(owner);
+    House* house = nullptr;
+    if (propId)
+        if (auto it = s_hhLotHouse.find({ HHLotTag | propId, 0 }); it != s_hhLotHouse.end() && s_houses.count(it->second))
+            house = &s_houses[it->second];
+    if (!house)
+        house = HouseOfAccount(owner);
     if (!house && owner == account)
         house = Claim(player);
     if (!house)

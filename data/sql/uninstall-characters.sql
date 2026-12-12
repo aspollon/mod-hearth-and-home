@@ -21,6 +21,8 @@ DROP TABLE IF EXISTS `housing_plot_fixture`;
 DROP TABLE IF EXISTS `housing_plot_spot`;
 DROP TABLE IF EXISTS `housing_outdoor_spawn`;
 DROP TABLE IF EXISTS `housing_plot_claim`;
+DROP TABLE IF EXISTS `housing_open_plot`;
+DROP TABLE IF EXISTS `housing_last_house`;
 DROP TABLE IF EXISTS `housing_placed_decor`;
 DROP TABLE IF EXISTS `housing_account_decor`;
 DROP TABLE IF EXISTS `housing_permission`;
