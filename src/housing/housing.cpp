@@ -1576,20 +1576,9 @@ namespace
                 continue;
             House* house = HouseOfInstance(player->GetMap());
             RoomTemplate const* t = house ? Room(*house) : nullptr;
-            if (!t)
-            {
-                // No house owns this housing instance (a stock map or one the core made on login): there is nothing
-                // to stand on, so go home instead of falling into the void.
-                if (IsHousingMap(player->GetMapId()))
-                {
-                    if (!player->IsAlive())
-                        player->ResurrectPlayer(1.0f);
-                    player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY,
-                        player->m_homebindZ, player->GetOrientation());
-                }
-                continue;
-            }
-            if (player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
+            // A map 35 instance with no house may be the stock dungeon, so only a real house is rescued here.
+            // The login path sends an unbound instance home at once.
+            if (!t || player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
                 continue;
             if (!player->IsAlive())
                 player->ResurrectPlayer(1.0f);
@@ -4069,14 +4058,19 @@ namespace
             House* house = HouseOfInstance(map);
             if (!house && loading)
             {
-                // After a restart the core can make the instance without asking our picker. Housing maps are only
-                // used for houses, so put the instance back together from the last house this character was in (the
-                // owner's own house when there is none) instead of dropping them into an empty map.
-                auto last = s_lastHouse.find(player->GetGUID());
-                if (last != s_lastHouse.end() && s_houses.count(last->second))
-                    house = &s_houses[last->second];
-                else if (House* own = HouseOfAccount(player->GetSession()->GetAccountId()))
-                    house = own;
+                // After a restart the core can make the instance without asking our picker. Only put it back together
+                // when the character stands where the rooms are; a stock map 35 dungeon must not become a house.
+                RoomTemplate const* room = DefaultRoom();
+                bool const inHouseArea = room && std::fabs(player->GetPositionX() - room->Origin(0)) <= 200.0f
+                    && std::fabs(player->GetPositionY() - room->Origin(1)) <= 200.0f;
+                if (inHouseArea)
+                {
+                    auto last = s_lastHouse.find(player->GetGUID());
+                    if (last != s_lastHouse.end() && s_houses.count(last->second))
+                        house = &s_houses[last->second];
+                    else if (House* own = HouseOfAccount(player->GetSession()->GetAccountId()))
+                        house = own;
+                }
                 if (house)
                 {
                     s_houseInstance[house->id] = map->GetInstanceId();
