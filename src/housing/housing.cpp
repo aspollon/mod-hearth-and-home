@@ -1559,8 +1559,20 @@ namespace
             auto house = s_houses.find(houseId);
             RoomTemplate const* room = house == s_houses.end() ? nullptr : Room(house->second);
             Map* map = room ? sMapMgr->FindMap(room->mapId, instance) : nullptr;
-            if (map)
-                PopulateDecor(map, house->second);
+            if (!map)
+                continue;
+            auto& rooms = s_roomSpawned[instance];
+            bool roomsAlive = true;
+            if (!rooms.empty())
+                for (ObjectGuid const& guid : rooms)
+                    if (!map->GetGameObject(guid))
+                    {
+                        roomsAlive = false;
+                        break;
+                    }
+            if (!roomsAlive)
+                SpawnRooms(map, house->second);
+            PopulateDecor(map, house->second);
         }
     }
 
