@@ -4056,12 +4056,13 @@ namespace
             s_pending.erase(player->GetGUID());
             bool const loading = player->GetSession()->PlayerLoading();
             House* house = HouseOfInstance(map);
+            bool inHouseArea = false;
             if (!house && loading)
             {
                 // After a restart the core can make the instance without asking our picker. Only put it back together
                 // when the character stands where the rooms are; a stock map 35 dungeon must not become a house.
                 RoomTemplate const* room = DefaultRoom();
-                bool const inHouseArea = room && std::fabs(player->GetPositionX() - room->Origin(0)) <= 200.0f
+                inHouseArea = room && std::fabs(player->GetPositionX() - room->Origin(0)) <= 200.0f
                     && std::fabs(player->GetPositionY() - room->Origin(1)) <= 200.0f;
                 if (inHouseArea)
                 {
@@ -4079,13 +4080,15 @@ namespace
             }
             if (!house) // The interior map is reserved for houses
             {
-                // Nothing to stand on: leave at once, not after the one-second event (the client may already fall).
-                if (loading)
+                // A character who fell out of the rooms is put home at once; a stock map 35 instance is left alone.
+                if (loading && inHouseArea)
                 {
                     player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY,
                         player->m_homebindZ, player->GetOrientation());
                     return;
                 }
+                if (loading)
+                    return;
                 return SendAway(player, false);
             }
             if (!MayEnter(player, *house)) // relogged into a house its owner has since closed to them
