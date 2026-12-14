@@ -508,6 +508,9 @@ namespace
             std::transform(low.begin(), low.end(), low.begin(), ::tolower);
             if (lowModel.size() < 5 || lowModel.compare(lowModel.size() - 4, 4, ".wmo") != 0)
                 continue;
+            // Retail WMOs (the parts retail houses are made of, housing decor) have their own offers, not loose buildings.
+            if (lowModel.rfind("retail", 0) == 0)
+                continue;
             if (Has(low + " " + lowModel, { "instance", "deadmines", "lair", "balcony", " city", "stormwind", "ironforge", "orgrimmar",
                     "undercity", "booty bay", "blackrock", "zul'", "zulgurub", "prison cage", "arena", "transport", "ship", "zeppelin",
                     "boat", "test", "collision", "dungeon", "raid", "onyxia", "nefarian", "naxx", "ulduar", "icecrown", "dalaran" }))
