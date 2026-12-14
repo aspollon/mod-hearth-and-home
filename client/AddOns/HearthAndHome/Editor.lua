@@ -24,7 +24,7 @@ local INDOOR_CATEGORIES = { { nil, "All", "all" }, { 1, "Furniture", "furnishing
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" }, { 6, "Shops", "interactive" },
   { 7, "Utility", "utility" }, { 8, "Collections", "featured" }, { 9, "Services", "storage" }, { 10, "Arcade", "interactive" } }
 -- a camp or plot: Hearth & Home's own pieces (200 camp, 201 buildings, 202 outdoor decor, 203 retail houses) and the decor
-local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" }, { 201, "Buildings", "structural" },
+local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" },
   { 203, "Retail Houses", "featured" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" } }
 local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true }

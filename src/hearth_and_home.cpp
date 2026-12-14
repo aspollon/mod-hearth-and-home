@@ -2177,7 +2177,8 @@ std::vector<HHOffer> HHSiteOffers()
         out.push_back({ d->entry, d->label, PropPrice(d), HHOfferCamp });
     EnsureRetail();
     for (House const& h : g_houses)
-        out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : h.building ? HHOfferBuilding : HHOfferDecor });
+        if (!h.building || IsRetail(h.entry)) // loose WotLK buildings were a handful of leftovers: retail houses replace them
+            out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : HHOfferDecor });
     return out;
 }
 
