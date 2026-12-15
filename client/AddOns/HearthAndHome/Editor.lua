@@ -25,7 +25,7 @@ local INDOOR_CATEGORIES = { { nil, "All", "all" }, { 1, "Furniture", "furnishing
   { 7, "Utility", "utility" }, { 8, "Collections", "featured" }, { 9, "Services", "storage" }, { 10, "Arcade", "interactive" } }
 -- a camp or plot: Hearth & Home's own pieces (200 camp, 201 buildings, 202 outdoor decor, 203 retail houses) and the decor
 local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" },
-  { 203, "Retail Houses", "featured" }, { 204, "Garrison", "structural" }, { 11, "Foundations", "structural" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
+  { 203, "Retail Houses", "featured" }, { 201, "Buildings", "featured" }, { 204, "Settlement", "structural" }, { 11, "Foundations", "structural" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" } }
 local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true, [204] = true }
 local OUTDOOR_ICON = { [200] = "utility", [201] = "structural", [202] = "misc", [203] = "featured", [204] = "structural" }
@@ -336,7 +336,7 @@ local function CategoryTabs(list)
   for i, c in ipairs(list) do
     local icon = "category-icons_" .. c[3]
     local b = AtlasButton(chest, nil, 40, 40, icon .. "_inactive", icon .. "_active", icon .. "_pressed")
-    b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - (i - 1) * 37) -- twelve categories fit the chest's height at 37
+    b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - (i - 1) * 34) -- thirteen categories fit the chest's height at 34
     b.category = c[1]
     b:SetScript("OnClick", function() category = c[1]; page = 0; H.RedrawDecor() end)
     b:SetScript("OnEnter", function(self)
@@ -481,7 +481,7 @@ local function ArrangeTabs()
   local row = 0
   for _, b in ipairs(tabs) do
     if b.category == nil or has[b.category] then
-      b:ClearAllPoints(); b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - row * 37); b:Show(); row = row + 1
+      b:ClearAllPoints(); b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - row * 34); b:Show(); row = row + 1
     else
       b:Hide()
     end

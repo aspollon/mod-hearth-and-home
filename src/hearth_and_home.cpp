@@ -488,6 +488,9 @@ namespace
 
     void BuildDecor(std::vector<std::string>& seen);
 
+    // 2026_12_15_07_hh_buildings.sql: enterable buildings of every expansion (docs/buildings-2026-12-15.md).
+    bool IsPickedBuilding(uint32 entry) { return entry >= 9530000 && entry <= 9539999; }
+
     // Every map-object building that fits a plot; whole cities, dungeon pieces and transports stay out.
     void BuildHouses()
     {
@@ -508,10 +511,11 @@ namespace
             std::transform(low.begin(), low.end(), low.begin(), ::tolower);
             if (lowModel.size() < 5 || lowModel.compare(lowModel.size() - 4, 4, ".wmo") != 0)
                 continue;
-            // Retail WMOs (the parts retail houses are made of, housing decor) have their own offers, not loose buildings.
-            if (lowModel.rfind("retail", 0) == 0)
+            // Retail WMOs are housing parts and garrison levels, except the enterable buildings picked for the catalog.
+            bool const picked = IsPickedBuilding(tpl->entry);
+            if (lowModel.rfind("retail", 0) == 0 && !picked)
                 continue;
-            if (Has(low + " " + lowModel, { "instance", "deadmines", "lair", "balcony", " city", "stormwind", "ironforge", "orgrimmar",
+            if (!picked && Has(low + " " + lowModel, { "instance", "deadmines", "lair", "balcony", " city", "stormwind", "ironforge", "orgrimmar",
                     "undercity", "booty bay", "blackrock", "zul'", "zulgurub", "prison cage", "arena", "transport", "ship", "zeppelin",
                     "boat", "test", "collision", "dungeon", "raid", "onyxia", "nefarian", "naxx", "ulduar", "icecrown", "dalaran" }))
                 continue;
@@ -528,7 +532,9 @@ namespace
             h.side = box.first;
             h.centre = box.second;
             std::string const both = low + " " + lowModel;
-            if (Has(both, { "bridge" }))
+            if (picked)
+                h.category = "Buildings", h.home = Has(low, { ", home)" });
+            else if (Has(both, { "bridge" }))
                 h.category = "Bridges";
             else if (Has(both, { "tower", "wall", "gate", "post", "fort", "keep", "barrack", "bastion", "palisade", "castle", "bunker" }))
                 h.category = "Towers & Walls";
@@ -547,7 +553,7 @@ namespace
             if (size_t dot = stem.rfind('.'); dot != std::string::npos)
                 stem.resize(dot);
             std::replace(stem.begin(), stem.end(), '_', ' ');
-            h.label = name + " (" + stem + ")";
+            h.label = picked ? name : name + " (" + stem + ")";
             h.price = std::max<uint32>(10000, uint32(h.side * float(g_conf.structurePerYard)));
             g_houses.push_back(h);
         }
@@ -2351,8 +2357,8 @@ std::vector<HHOffer> HHSiteOffers()
         out.push_back({ d->entry, d->label, PropPrice(d), HHOfferCamp });
     EnsureRetail();
     for (House const& h : g_houses)
-        if (!h.building || IsRetail(h.entry)) // loose WotLK buildings were a handful of leftovers: retail houses replace them
-            out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : HHOfferDecor });
+        if (!h.building || IsRetail(h.entry) || IsPickedBuilding(h.entry)) // loose WotLK buildings were only leftovers
+            out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : IsPickedBuilding(h.entry) ? HHOfferBuilding : HHOfferDecor });
     for (auto const& [id, b] : g_gb)
         for (uint32 style = 0; style < 2; ++style)
             if (b.go[style][1])
