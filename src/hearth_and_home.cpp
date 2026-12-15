@@ -1707,8 +1707,28 @@ namespace
     }
 
     // /hh building, /hh upgrade, /hh collect: the garrison building nearest to the player on their own plot
+    // GS~count~(name~level~seconds left~seconds in all)* for the buildings under construction where the player stands
+    void OpGarrisonList(Player* p)
+    {
+        Camp* site = g_conf.enable ? SiteAt(p) : nullptr;
+        std::ostringstream ss;
+        uint32 n = 0;
+        uint32 const now = Now();
+        if (site)
+            for (Prop const& prop : site->props)
+                if (GBuilding const* b = GOf(prop.entry); b && !GReady(prop.id) && n < 12)
+                {
+                    uint32 const level = GLevel(prop.entry);
+                    ss << "~" << Clean(b->name, 40) << "~" << level << "~" << (g_gReady[prop.id] - now) << "~" << b->minutes[std::min<uint32>(level, 3)] * MINUTE;
+                    ++n;
+                }
+        Send(p, "GS~" + std::to_string(n) + ss.str());
+    }
+
     void OpGarrison(Player* p, std::string const& op)
     {
+        if (op == "GLIST")
+            return OpGarrisonList(p);
         Camp* site = nullptr;
         if (std::string const why = SitePrecheck(p, site); !why.empty())
             return Err(p, why);
@@ -1808,7 +1828,7 @@ namespace
         if (op == "HOUSE") return OpHouse(p);
         if (op == "STYLE" && a.size() > 1) return OpStyle(p, ToUInt(a[1]));
         if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
-        if (op == "GINFO" || op == "GUP" || op == "GCOLLECT") return OpGarrison(p, op);
+        if (op == "GINFO" || op == "GUP" || op == "GCOLLECT" || op == "GLIST") return OpGarrison(p, op);
         Err(p, "Unknown request.");
     }
 

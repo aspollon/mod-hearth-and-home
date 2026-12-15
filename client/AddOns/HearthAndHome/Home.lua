@@ -385,9 +385,66 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
   if handler then handler(a); H.RedrawHome() end
 end)
 
+-- garrison buildings under construction on the plot you stand on, with their countdown
+local build = CreateFrame("Frame", "HearthAndHomeConstruction", UIParent)
+build:SetSize(230, 24); build:SetPoint("TOP", UIParent, "TOP", 0, -120)
+build:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+  tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+build:SetBackdropColor(0, 0, 0, 0.7)
+build:SetMovable(true); build:EnableMouse(true); build:RegisterForDrag("LeftButton")
+build:SetScript("OnDragStart", build.StartMoving); build:SetScript("OnDragStop", build.StopMovingOrSizing)
+build.title = build:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+build.title:SetPoint("TOPLEFT", 8, -6); build.title:SetText("Under construction")
+build.lines, build.items = {}, {}
+build:Hide()
+local function Clock(s)
+  s = math.max(0, math.floor(s))
+  if s >= 3600 then return string.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) end
+  return string.format("%d:%02d", s / 60, s % 60)
+end
+local function DrawBuild()
+  local now = GetTime()
+  local n = 0
+  for _, it in ipairs(build.items) do
+    local left = it.doneAt - now
+    if left > 0 then
+      n = n + 1
+      local line = build.lines[n]
+      if not line then
+        line = { name = build:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), bar = CreateFrame("StatusBar", nil, build) }
+        line.bar:SetSize(214, 6); line.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        line.bar:SetStatusBarColor(0.9, 0.7, 0.2); line.bar:SetMinMaxValues(0, 1)
+        build.lines[n] = line
+      end
+      line.name:ClearAllPoints(); line.name:SetPoint("TOPLEFT", 8, -8 - n * 24 + 4)
+      line.name:SetText(it.name .. " " .. it.level .. "  |cffffffff" .. Clock(left) .. "|r")
+      line.bar:ClearAllPoints(); line.bar:SetPoint("TOPLEFT", 8, -8 - n * 24 - 10)
+      line.bar:SetValue(it.total > 0 and 1 - left / it.total or 1)
+      line.name:Show(); line.bar:Show()
+    end
+  end
+  for i = n + 1, #build.lines do build.lines[i].name:Hide(); build.lines[i].bar:Hide() end
+  if n == 0 then build:Hide() else build:SetHeight(18 + n * 24); build:Show() end
+end
+build:SetScript("OnUpdate", function(self, e)
+  self.tick = (self.tick or 0) + e
+  if self.tick >= 0.5 then self.tick = 0; DrawBuild() end
+end)
+-- GS~count~(name~level~seconds left~seconds in all)*
+handlers.GS = function(a)
+  build.items = {}
+  local now = GetTime()
+  for i = 3, #a, 4 do
+    local left, total = tonumber(a[i + 2]) or 0, tonumber(a[i + 3]) or 0
+    if left > 0 then build.items[#build.items + 1] = { name = a[i], level = a[i + 1], doneAt = now + left, total = total } end
+  end
+  DrawBuild()
+end
+
 -- hello after login, and a note when the realm never answers; the open window refreshes every few seconds
 ev:SetScript("OnUpdate", function()
   local now = GetTime()
+  if HH.available and now >= (HH.buildAt or 0) then HH.buildAt = now + 15; Request("GLIST") end
   if HH.helloAt and now >= HH.helloAt then HH.helloAt = nil; HH.timeoutAt = now + 5; Request("HELLO") end
   if HH.timeoutAt and now >= HH.timeoutAt then
     HH.timeoutAt = nil
