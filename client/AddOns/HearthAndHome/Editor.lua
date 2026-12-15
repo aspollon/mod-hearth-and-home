@@ -10,7 +10,7 @@ HearthAndHomeUI = HearthAndHomeUI or {}
 local H = HearthAndHomeUI
 
 local TURN, ZSTEP, PICK = 15, 0.1, 2.5
-local COLS, ROWS, TILE, GAP = 3, 5, 78, 6
+local COLS, ROWS, TILE, GAP = 3, 5, 90, 6
 local RESULT = {
   [15] = "Empty this shop's stock before removing it: take its items back from its Shop tab.",
   [1] = "Housing is disabled on this realm.", [2] = "You are not in a house.", [3] = "Only the owner can edit this house.",
@@ -367,6 +367,12 @@ local function FitModel(model)
 end
 
 local function Coins(copper) return GetCoinTextureString(copper) end
+-- a tile shows whole gold only: "1500 g 0 s 0 c" ran into the next tile
+local function ShortCoins(copper)
+  copper = tonumber(copper) or 0
+  if copper < 10000 then return GetCoinTextureString(copper) end
+  return math.floor(copper / 10000 + 0.5) .. "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:2:0|t"
+end
 
 -- A preview not yet on disk downloads while the game waits, so tiles get their models one after another:
 -- a whole page at once froze the client long enough for the realm to drop it.
@@ -499,7 +505,7 @@ function H.RedrawDecor()
     t.entry = e
     if e then
       if tab == "catalog" or state and state.outdoors then -- on a camp or plot every piece is paid as it goes down
-        t.count:SetText(Coins(e.price or 0)); t:SetAlpha(1)
+        t.count:SetText(ShortCoins(e.price or 0)); t:SetAlpha(1)
       else
         t.count:SetText(e.available); t:SetAlpha(e.available > 0 and 1 or 0.45)
       end
