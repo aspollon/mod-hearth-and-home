@@ -19,7 +19,7 @@
         uint8 func = GF_NONE;
         uint32 price[4] = {}, minutes[4] = {};
         uint32 go[2][4] = {};   // [look][level], level 0 = construction site
-        uint32 hub[2] = {};     // [look] the shell profession pieces stand in (Alliance hubs), under every level
+        uint32 hub[2] = {};     // [look] a second model under every level (unused so far)
     };
 
     std::map<uint32, GBuilding> g_gb;
