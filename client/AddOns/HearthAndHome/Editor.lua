@@ -25,10 +25,10 @@ local INDOOR_CATEGORIES = { { nil, "All", "all" }, { 1, "Furniture", "furnishing
   { 7, "Utility", "utility" }, { 8, "Collections", "featured" }, { 9, "Services", "storage" }, { 10, "Arcade", "interactive" } }
 -- a camp or plot: Hearth & Home's own pieces (200 camp, 201 buildings, 202 outdoor decor, 203 retail houses) and the decor
 local OUTDOOR_CATEGORIES = { { nil, "All", "all" }, { 200, "Camp", "utility" },
-  { 203, "Retail Houses", "featured" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
+  { 203, "Retail Houses", "featured" }, { 204, "Garrison", "structural" }, { 202, "Outdoor Decor", "misc" }, { 1, "Furniture", "furnishings" }, { 2, "Accents", "accents" },
   { 3, "Lighting", "lighting" }, { 4, "Nature", "plants" }, { 5, "Structure", "structural" }, { 0, "Misc", "misc" } }
-local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true }
-local OUTDOOR_ICON = { [200] = "utility", [201] = "structural", [202] = "misc", [203] = "featured" }
+local OUTDOOR_ONLY = { [200] = true, [201] = true, [202] = true, [203] = true, [204] = true }
+local OUTDOOR_ICON = { [200] = "utility", [201] = "structural", [202] = "misc", [203] = "featured", [204] = "structural" }
 local INDOOR_ONLY = { [6] = true, [7] = true, [8] = true, [9] = true, [10] = true }
 local CATEGORIES = INDOOR_CATEGORIES
 
@@ -457,21 +457,40 @@ end
 local storageTab = TabButton("Storage", "storage", 62)
 local catalogTab = TabButton("Catalog", "catalog", 170)
 
+local function Shown(e) -- this place and this tab, whatever the category and search
+  local outdoors = state and state.outdoors
+  local fits = outdoors and not INDOOR_ONLY[e.category] or not outdoors and not OUTDOOR_ONLY[e.category]
+  return fits and (tab == "catalog" and e.category ~= 6 and not OUTDOOR_ONLY[e.category] or tab ~= "catalog" and (e.available > 0 or e.placed > 0)) -- shops are free: storage only
+end
+
 local function Filtered()
   local list = {}
   for _, e in ipairs(catalog) do
-    local outdoors = state and state.outdoors
-    local fits = outdoors and not INDOOR_ONLY[e.category] or not outdoors and not OUTDOOR_ONLY[e.category]
-    if fits and (tab == "catalog" and e.category ~= 6 and not OUTDOOR_ONLY[e.category] or tab ~= "catalog" and (e.available > 0 or e.placed > 0)) and (category == nil or e.category == category) -- shops are free: storage only
-      and (search == "" or e.name:lower():find(search, 1, true)) then
+    if Shown(e) and (category == nil or e.category == category) and (search == "" or e.name:lower():find(search, 1, true)) then
       list[#list + 1] = e
     end
   end
   return list
 end
 
+-- only categories that hold something here get a tab (no empty Arcade or Services)
+local function ArrangeTabs()
+  local has = {}
+  for _, e in ipairs(catalog) do if Shown(e) then has[e.category] = true end end
+  if category ~= nil and not has[category] then category = nil end
+  local row = 0
+  for _, b in ipairs(tabs) do
+    if b.category == nil or has[b.category] then
+      b:ClearAllPoints(); b:SetPoint("TOP", chest, "TOPLEFT", 27, -48 - row * 37); b:Show(); row = row + 1
+    else
+      b:Hide()
+    end
+  end
+end
+
 function H.RedrawDecor()
   if not chest:IsShown() then return end
+  ArrangeTabs()
   local list = Filtered()
   local per = COLS * ROWS
   page = math.max(0, math.min(page, math.ceil(#list / per) - 1))

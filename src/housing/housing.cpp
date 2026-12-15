@@ -1372,8 +1372,10 @@ namespace
             e.category = uint8(SiteCategoryBase + o.kind);
             // a retail house shows its main body (the first piece) as the ghost while it is being placed
             std::vector<HHPiece> const body = o.kind == HHOfferRetail ? HHExterior(0, o.entry & 0x3FFFFFFFu, 0, 0, 0, 0) : std::vector<HHPiece>{};
-            GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(o.kind == HHOfferRetail ? (body.empty() ? 0 : body.front().entry) : o.entry);
-            e.goEntry = t && o.kind != HHOfferRetail ? o.entry : 0;
+            uint32 const tplEntry = o.kind == HHOfferRetail ? (body.empty() ? 0 : body.front().entry)
+                : o.kind == HHOfferGarrison ? HHGarrisonGo(o.entry) : o.entry;
+            GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(tplEntry);
+            e.goEntry = t && o.kind != HHOfferRetail && o.kind != HHOfferGarrison ? o.entry : 0;
             e.displayId = t ? t->displayId : 0;
             e.fdid = !t ? WmoModelBit : t->type == GAMEOBJECT_TYPE_MAP_OBJECT ? WmoModelBit | GoDisplayBit | t->displayId : GoDisplayBit | t->displayId;
             s_catalog[e.decorId] = e;

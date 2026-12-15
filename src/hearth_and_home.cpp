@@ -698,8 +698,12 @@ namespace
             }
     }
 
+#include "HearthAndHomeGarrison.inc"
+
     void Despawn(Map* map, Prop& prop)
     {
+        if (IsGarrison(prop.entry))
+            DropExtras(map, prop.id);
         DeleteGo(map, prop.live);
         for (ObjectGuid g : prop.extra)
             DeleteGo(map, g);
@@ -711,6 +715,13 @@ namespace
     std::vector<ObjectGuid> SpawnAll(Map* map, uint32 entry, uint32 propId, float x, float y, float z, float o, uint32 phaseMask)
     {
         std::vector<ObjectGuid> out;
+        if (IsGarrison(entry))
+        {
+            if (uint32 go = GShownGo(entry, propId))
+                if (ObjectGuid g = Spawn(map, go, x, y, z, o, phaseMask))
+                    out.push_back(g);
+            return out;
+        }
         if (!IsRetail(entry))
         {
             if (ObjectGuid g = Spawn(map, entry, x, y, z, o, phaseMask))
@@ -767,9 +778,14 @@ namespace
                         alive = false;
                         break;
                     }
-            if (alive)
-                continue;
-            SpawnProp(map, prop, 1u << camp.bit);
+            // a garrison building shows its construction site until the level is finished
+            if (alive && IsGarrison(prop.entry))
+                if (GameObject* go = map->GetGameObject(prop.live); go && go->GetEntry() != GShownGo(prop.entry, prop.id))
+                    alive = false;
+            if (!alive)
+                SpawnProp(map, prop, 1u << camp.bit);
+            if (IsGarrison(prop.entry) && prop.live)
+                GServe(camp, map, prop);
         }
     }
 
@@ -1484,6 +1500,8 @@ namespace
                 Despawn(p->GetMap(), *it);
                 if (IsRetail(it->entry))
                     HHHousingForgetHouse(id);
+                if (IsGarrison(it->entry))
+                    GForget(p->GetMap(), id);
                 site->props.erase(it);
                 DeleteProp(*site, id);
                 if (site->plot && id == site->house)
@@ -1680,6 +1698,81 @@ namespace
             Err(p, error);
     }
 
+    std::string SitePrecheck(Player* p, Camp*& site);
+
+    std::string Minutes(uint32 seconds)
+    {
+        uint32 const m = (seconds + 59) / 60;
+        return m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m) + " min";
+    }
+
+    // /hh building, /hh upgrade, /hh collect: the garrison building nearest to the player on their own plot
+    void OpGarrison(Player* p, std::string const& op)
+    {
+        Camp* site = nullptr;
+        if (std::string const why = SitePrecheck(p, site); !why.empty())
+            return Err(p, why);
+        Prop* best = nullptr;
+        float bestDist = 60.0f;
+        for (Prop& prop : site->props)
+            if (IsGarrison(prop.entry))
+                if (float const d = p->GetDistance2d(prop.x, prop.y); d < bestDist)
+                {
+                    best = &prop;
+                    bestDist = d;
+                }
+        GBuilding const* b = best ? GOf(best->entry) : nullptr;
+        if (!b)
+            return Err(p, "No garrison building nearby.");
+        uint32 const style = GStyle(best->entry), level = GLevel(best->entry), now = Now();
+        uint32 const next = level < 3 && b->go[style][level + 1] ? level + 1 : 0;
+        bool const ready = GReady(best->id);
+        if (op == "GINFO")
+        {
+            std::string text = b->name + ", level " + std::to_string(level) + ": ";
+            if (!ready)
+                text += "under construction, ready in " + Minutes(g_gReady[best->id] - now) + ".";
+            else if (next)
+                text += "level " + std::to_string(next) + " costs " + Money(b->price[next]) + " and takes " + Minutes(b->minutes[next] * MINUTE) + " (/hh upgrade).";
+            else
+                text += "fully built.";
+            return Ok(p, text);
+        }
+        if (op == "GUP")
+        {
+            if (!ready)
+                return Err(p, b->name + " is still being built: " + Minutes(g_gReady[best->id] - now) + " to go.");
+            if (!next)
+                return Err(p, b->name + " is already at its highest level.");
+            if (!p->HasEnoughMoney(b->price[next]))
+                return Err(p, "You need " + Money(b->price[next]) + ".");
+            p->ModifyMoney(-int32(b->price[next]));
+            best->entry = GEntry(b->id, style, next);
+            g_gReady[best->id] = now + b->minutes[next] * MINUTE;
+            SaveG(best->id);
+            SaveProp(*site, *best);
+            SpawnProp(p->GetMap(), *best, 1u << site->bit);
+            return Ok(p, b->name + ": building level " + std::to_string(next) + ", ready in " + Minutes(b->minutes[next] * MINUTE) + ".");
+        }
+        // GCOLLECT: without the profession the mine or garden still yields a small crate once a day
+        if (b->func != GF_ORE && b->func != GF_HERB)
+            return Err(p, b->name + " has nothing to collect.");
+        if (!ready)
+            return Err(p, b->name + " is still being built.");
+        uint32 const skill = p->GetSkillValue(b->func == GF_ORE ? SKILL_MINING : SKILL_HERBALISM);
+        if (skill)
+            return Err(p, "With your profession you gather here yourself: the deposits come up once a day.");
+        uint32 const day = now / DAY;
+        if (g_gNodeDay[best->id] == day + 1000000)
+            return Err(p, "Collected already today.");
+        uint32 const item = b->func == GF_ORE ? 2770 : 2447, count = 2 + level * 2;   // Copper Ore, Peacebloom
+        if (!p->AddItem(item, count))
+            return Err(p, "Your bags are full.");
+        g_gNodeDay[best->id] = day + 1000000;   // collected (the offset keeps it apart from a day the nodes came up)
+        SaveG(best->id);
+        Ok(p, "You collect the day's yield.");
+    }
+
     void Dispatch(Player* p, std::string const& payload)
     {
         std::vector<std::string> a = Split(payload);
@@ -1715,6 +1808,7 @@ namespace
         if (op == "HOUSE") return OpHouse(p);
         if (op == "STYLE" && a.size() > 1) return OpStyle(p, ToUInt(a[1]));
         if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
+        if (op == "GINFO" || op == "GUP" || op == "GCOLLECT") return OpGarrison(p, op);
         Err(p, "Unknown request.");
     }
 
@@ -2097,11 +2191,22 @@ namespace
         House const* building = def ? nullptr : FindHouseByEntry(entry);
         if (building && building->building && !site->plot)
             return "Buildings go on a plot, not into a camp.";
+        GBuilding const* gb = def || building ? nullptr : GOf(entry);
+        if (IsGarrison(entry))
+        {
+            if (!gb || GLevel(entry) != 1 || !gb->go[GStyle(entry)][1])
+                return "Unknown building.";
+            if (!site->plot)
+                return "Buildings go on a plot, not into a camp.";
+            for (Prop const& other : site->props)
+                if (IsGarrison(other.entry) && GType(other.entry) == GType(entry) && (gb->func == GF_ORE || gb->func == GF_HERB))
+                    return "One " + gb->name + " per plot.";
+        }
         if (MaxPropsOf(*site) && site->props.size() >= MaxPropsOf(*site))
             return site->plot ? "Your plot is full. Expand it for more room." : "Your camp is full.";
         if (!Inside(*site, x, y, z, p))
             return "That would stand outside.";
-        uint32 const cost = def ? PropPrice(def) : building ? building->price : price;
+        uint32 const cost = def ? PropPrice(def) : building ? building->price : gb ? gb->price[1] : price;
         if (cost && !p->HasEnoughMoney(cost))
             return "You need " + Money(cost) + ".";
         if (cost)
@@ -2112,6 +2217,11 @@ namespace
         prop.x = x; prop.y = y; prop.z = z;
         prop.o = Position::NormalizeOrientation(o);
         DropGhost(site->account);
+        if (gb)
+        {
+            g_gReady[prop.id] = Now() + gb->minutes[1] * MINUTE;
+            SaveG(prop.id);
+        }
         SpawnProp(p->GetMap(), prop, 1u << site->bit);
         site->props.push_back(prop);
         SaveProp(*site, prop);
@@ -2179,7 +2289,17 @@ std::vector<HHOffer> HHSiteOffers()
     for (House const& h : g_houses)
         if (!h.building || IsRetail(h.entry)) // loose WotLK buildings were a handful of leftovers: retail houses replace them
             out.push_back({ h.entry, h.label, h.price, IsRetail(h.entry) ? HHOfferRetail : HHOfferDecor });
+    for (auto const& [id, b] : g_gb)
+        for (uint32 style = 0; style < 2; ++style)
+            if (b.go[style][1])
+                out.push_back({ GEntry(id, style, 1), b.name + (style ? " (Horde)" : " (Alliance)"), b.price[1], HHOfferGarrison });
     return out;
+}
+
+uint32 HHGarrisonGo(uint32 entry)
+{
+    GBuilding const* b = GOf(entry);
+    return b ? b->go[GStyle(entry)][std::max<uint32>(1, std::min<uint32>(GLevel(entry), 3))] : 0;
 }
 
 std::string HHSitePlace(Player* player, uint32 entry, uint32 price, float x, float y, float z, float o, uint32& id)
@@ -2272,6 +2392,7 @@ public:
         g_conf.plotItems = ParseItems(g_plotItemsText, "HearthAndHome.Plot.Materials");
         g_conf.houseItems = ParseItems(g_houseItemsText, "HearthAndHome.House.Materials");
         LoadCamps();
+        LoadGarrison();
         HHHousingSetBuilderCheck(SharesWith);
         HHHousingSetDoorResolver(DoorOwner);
         HHHousingSetDoorPropResolver(DoorProp);

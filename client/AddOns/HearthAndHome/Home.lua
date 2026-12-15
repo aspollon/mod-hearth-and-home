@@ -446,5 +446,11 @@ SlashCmdList.HEARTHANDHOME = function(msg)
     if s and s.inHouse and not s.outdoors and HearthAndHome_Leave then HearthAndHome_Leave() else DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Hearth & Home:|r you are not inside a house.") end
     return
   end
+  -- /hh building, /hh upgrade, /hh collect: the garrison building you stand next to
+  local word = (msg or ""):lower():match("^%s*(%a+)")
+  if word == "building" or word == "upgrade" or word == "collect" then
+    Request(word == "building" and "GINFO" or word == "upgrade" and "GUP" or "GCOLLECT")
+    return
+  end
   if s and s.inHouse and s.isOwner and H.SetMode then H.SetMode("decor") else H.ToggleHome() end
 end
