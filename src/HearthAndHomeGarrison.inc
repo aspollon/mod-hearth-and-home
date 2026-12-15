@@ -20,6 +20,7 @@
         uint32 price[4] = {}, minutes[4] = {};
         uint32 go[2][4] = {};   // [look][level], level 0 = construction site
         uint32 hub[2] = {};     // [look] a second model under every level (unused so far)
+        uint32 con[2][4] = {};  // [look][level] the construction site while that level is being built
     };
 
     std::map<uint32, GBuilding> g_gb;
@@ -49,6 +50,8 @@
         uint32 const s = GStyle(entry), l = std::min<uint32>(GLevel(entry), 3);
         if (GReady(propId) || !l)
             return b->go[s][l];
+        if (b->con[s][l])
+            return b->con[s][l];
         if (b->go[s][0])
             return b->go[s][0];
         return l > 1 && b->go[s][l - 1] ? b->go[s][l - 1] : b->go[s][l];
@@ -109,7 +112,8 @@
     {
         g_gb.clear();
         if (QueryResult r = WorldDatabase.Query("SELECT building, name, size, func, price1, price2, price3, minutes1, minutes2, minutes3, "
-                "go_a0, go_a1, go_a2, go_a3, go_h0, go_h1, go_h2, go_h3, hub_a, hub_h FROM hh_garrison_building"))
+                "go_a0, go_a1, go_a2, go_a3, go_h0, go_h1, go_h2, go_h3, hub_a, hub_h, "
+                "con_a1, con_a2, con_a3, con_h1, con_h2, con_h3 FROM hh_garrison_building"))
             do
             {
                 Field* f = r->Fetch();
@@ -131,6 +135,11 @@
                 }
                 b.hub[0] = f[18].Get<uint32>();
                 b.hub[1] = f[19].Get<uint32>();
+                for (uint8 l = 1; l <= 3; ++l)
+                {
+                    b.con[0][l] = f[19 + l].Get<uint32>();
+                    b.con[1][l] = f[22 + l].Get<uint32>();
+                }
                 g_gb[b.id] = b;
             } while (r->NextRow());
         if (QueryResult r = CharacterDatabase.Query("SELECT prop, ready_at, node_day FROM hh_garrison"))
