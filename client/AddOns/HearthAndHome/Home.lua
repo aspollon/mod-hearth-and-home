@@ -150,6 +150,9 @@ local hereText = Text(plotPage)
 hereText:SetPoint("TOPLEFT", buyBtn, "BOTTOMLEFT", 0, -12)
 local expandBtn = K.Button(plotPage, "Expand this plot", 120)
 expandBtn:SetPoint("TOPLEFT", hereText, "BOTTOMLEFT", 0, -6)
+local buildingsBtn = K.Button(plotPage, "Buildings", 110)
+buildingsBtn:SetPoint("LEFT", buyBtn, "RIGHT", 4, 0)
+buildingsBtn:SetScript("OnClick", function() H.ToggleBuildings() end)
 -- a retail house on the plot: its interior is an instance of its own, decorated with the same editor
 local enterBtn = K.Button(plotPage, "Enter the house", 120)
 enterBtn:SetPoint("LEFT", expandBtn, "RIGHT", 4, 0)
@@ -456,6 +459,13 @@ build:SetScript("OnUpdate", function(self, e)
   self.tick = (self.tick or 0) + e
   if self.tick >= 0.5 then self.tick = 0; DrawBuild() end
 end)
+-- the window's button on the plot page and a right-click on the minimap button
+function H.ToggleBuildings()
+  if build:IsShown() then build.closed = true; build:Hide() return end
+  build.closed = nil
+  Request("GLIST")
+  if #build.items == 0 then Say("No garrison buildings on the plot you stand on.") end
+end
 -- GS~count~(prop~name~level~seconds left~seconds in all~next level's price)*
 handlers.GS = function(a)
   local had = #build.items
@@ -507,11 +517,12 @@ mm:SetScript("OnDragStart", function(self)
   end)
 end)
 mm:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-mm:SetScript("OnClick", function() H.ToggleHome() end)
+mm:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+mm:SetScript("OnClick", function(_, button) if button == "RightButton" then H.ToggleBuildings() else H.ToggleHome() end end)
 mm:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:AddLine(ADDON)
-  GameTooltip:AddLine("Your camp and your plots. Click to open; /hh in your camp or on a plot starts building.", 1, 1, 1, true)
+  GameTooltip:AddLine("Your camp and your plots. Click to open, right-click for your garrison buildings; /hh in your camp or on a plot starts building.", 1, 1, 1, true)
   GameTooltip:Show()
 end)
 mm:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -533,7 +544,7 @@ SlashCmdList.HEARTHANDHOME = function(msg)
   end
   -- /hh building, /hh upgrade, /hh collect: the garrison building you stand next to
   local word = (msg or ""):lower():match("^%s*(%a+)")
-  if word == "buildings" then build.closed = nil; Request("GLIST"); return end
+  if word == "buildings" then H.ToggleBuildings(); return end
   if word == "building" or word == "upgrade" or word == "collect" then
     Request(word == "building" and "GINFO" or word == "upgrade" and "GUP" or "GCOLLECT")
     return
