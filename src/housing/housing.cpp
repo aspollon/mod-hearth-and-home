@@ -1504,6 +1504,8 @@ namespace
         }
         if (e.category == 10) // arcade cabinets (mod-esteria-arcade): a playable machine
             return 25 * 10000;
+        if (e.category == 11) // foundations: priced like structural pieces
+            return gold[5] * 10000;
         return (e.category < 6 ? gold[e.category] : 1) * 10000;
     }
 

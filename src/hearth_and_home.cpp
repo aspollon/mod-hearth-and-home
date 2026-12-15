@@ -1453,6 +1453,8 @@ namespace
     }
 
     // Offsets come relative to the player's facing, so "forward" means away from them.
+    float OnFooting(Camp const& site, uint32 selfId, float x, float y, float z);
+
     void OpNudge(Player* p, std::vector<std::string> const& a)
     {
         if (a.size() < 6)
@@ -1478,6 +1480,7 @@ namespace
             float const ground = p->GetMap()->GetHeight(PHASEMASK_NORMAL, nx, ny, prop->z + 3.0f, true, 10.0f);
             if (ground > INVALID_HEIGHT)
                 nz = ground;
+            nz = OnFooting(*site, prop->id, nx, ny, nz);
         }
         Despawn(p->GetMap(), *prop);
         prop->x = nx;
@@ -2202,6 +2205,40 @@ namespace
             && std::fabs(z - p->GetPositionZ()) < 60.0f;
     }
 
+    // Retail housing platforms (HouseDecor 2099-2118): collision box from their M2, origin-relative.
+    struct Footing { float x0, y0, x1, y1, top; };
+    Footing const* FootingOf(uint32 entry)
+    {
+        static Footing const beam { -0.5f, -2.6f, 0.5f, 2.6f, 1.0f }, large { -2.5f, -2.5f, 2.5f, 2.5f, 0.8f },
+            small { -2.0f, -2.0f, 2.0f, 2.0f, 0.8f }, quarter { -5.0f, -5.0f, 0.0f, 0.0f, 0.8f };
+        if (entry < 9501184 || entry > 9501203)
+            return nullptr;
+        // per city in FileDataID order: Stormwind beam round large small angled, then Silvermoon, Bel'ameth, Orgrimmar
+        static Footing const* const stormwind[] = { &beam, &quarter, &large, &small, &quarter };
+        static Footing const* const other[] = { &beam, &large, &small, &quarter, &quarter };
+        uint32 const i = entry - 9501184, city = i / 5;
+        return (city == 0 || city == 3 ? stormwind : other)[i % 5];
+    }
+
+    // Anything set down on a platform stands on its top, so a house or garrison building rises with its foundation.
+    float OnFooting(Camp const& site, uint32 selfId, float x, float y, float z)
+    {
+        float best = z;
+        for (Prop const& f : site.props)
+        {
+            Footing const* ft = f.id == selfId ? nullptr : FootingOf(f.entry);
+            if (!ft)
+                continue;
+            float const dx = x - f.x, dy = y - f.y, c = std::cos(f.o), s = std::sin(f.o);
+            float const lx = dx * c + dy * s, ly = -dx * s + dy * c;
+            float const top = f.z + ft->top;
+            if (lx >= ft->x0 - 0.1f && lx <= ft->x1 + 0.1f && ly >= ft->y0 - 0.1f && ly <= ft->y1 + 0.1f
+                && top > z - 0.3f && top < z + 3.0f && top > best)
+                best = top;
+        }
+        return best;
+    }
+
     std::string SitePlace(Player* p, uint32 entry, uint32 price, float x, float y, float z, float o, uint32& id)
     {
         Camp* site = nullptr;
@@ -2234,7 +2271,7 @@ namespace
         Prop prop;
         prop.id = g_nextPropId++;
         prop.entry = entry;
-        prop.x = x; prop.y = y; prop.z = z;
+        prop.x = x; prop.y = y; prop.z = OnFooting(*site, prop.id, x, y, z);
         prop.o = Position::NormalizeOrientation(o);
         DropGhost(site->account);
         if (gb)
@@ -2265,7 +2302,7 @@ namespace
         if (!Inside(*site, x, y, z, p))
             return "That would stand outside.";
         Despawn(p->GetMap(), *prop);
-        prop->x = x; prop->y = y; prop->z = z;
+        prop->x = x; prop->y = y; prop->z = OnFooting(*site, id, x, y, z);
         prop->o = Position::NormalizeOrientation(o);
         SpawnProp(p->GetMap(), *prop, 1u << site->bit);
         SaveProp(*site, *prop);
