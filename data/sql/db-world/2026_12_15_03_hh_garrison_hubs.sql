@@ -1,0 +1,28 @@
+-- Alliance profession buildings: the rank WMOs are only the fittings, the walls are each profession's hub WMO.
+ALTER TABLE `hh_garrison_building` ADD COLUMN `hub_a` INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN `hub_h` INT UNSIGNED NOT NULL DEFAULT 0;
+DELETE FROM `gameobject_template` WHERE `entry` BETWEEN 9520160 AND 9520169;
+DELETE FROM `gameobjectdisplayinfo_dbc` WHERE `ID` BETWEEN 67160 AND 67169;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67160, 'retail\\948616.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520160, 14, 67160, 'Alchemy Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520160 WHERE `building` = 21;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67161, 'retail\\948620.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520161, 14, 67161, 'Blacksmithing Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520161 WHERE `building` = 22;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67162, 'retail\\948623.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520162, 14, 67162, 'Enchanting Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520162 WHERE `building` = 23;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67163, 'retail\\948627.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520163, 14, 67163, 'Engineering Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520163 WHERE `building` = 24;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67164, 'retail\\948630.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520164, 14, 67164, 'Inscription Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520164 WHERE `building` = 25;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67165, 'retail\\948478.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520165, 14, 67165, 'Jewelcrafting Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520165 WHERE `building` = 26;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67166, 'retail\\948483.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520166, 14, 67166, 'Leatherworking Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520166 WHERE `building` = 27;
+INSERT INTO `gameobjectdisplayinfo_dbc` (`ID`, `ModelName`, `GeoBoxMinX`, `GeoBoxMinY`, `GeoBoxMinZ`, `GeoBoxMaxX`, `GeoBoxMaxY`, `GeoBoxMaxZ`) VALUES (67167, 'retail\\948796.wmo', -7, -10, 0, 9, 10, 11);
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`) VALUES (9520167, 14, 67167, 'Tailoring Hub', 1);
+UPDATE `hh_garrison_building` SET `hub_a` = 9520167 WHERE `building` = 28;

@@ -720,6 +720,9 @@ namespace
             if (uint32 go = GShownGo(entry, propId))
                 if (ObjectGuid g = Spawn(map, go, x, y, z, o, phaseMask))
                     out.push_back(g);
+            if (GBuilding const* b = GOf(entry); b && !out.empty() && b->hub[GStyle(entry)])
+                if (ObjectGuid g = Spawn(map, b->hub[GStyle(entry)], x, y, z, o, phaseMask))
+                    out.push_back(g);
             return out;
         }
         if (!IsRetail(entry))
@@ -1710,7 +1713,7 @@ namespace
     }
 
     // /hh building, /hh upgrade, /hh collect: the garrison building nearest to the player on their own plot
-    // GS~count~(name~level~seconds left~seconds in all)* for the buildings under construction where the player stands
+    // GS~count~(prop~name~level~seconds left~seconds in all~next level's price, 0 = none)* for the plot the player stands on
     void OpGarrisonList(Player* p)
     {
         Camp* site = g_conf.enable ? SiteAt(p) : nullptr;
@@ -1719,16 +1722,19 @@ namespace
         uint32 const now = Now();
         if (site)
             for (Prop const& prop : site->props)
-                if (GBuilding const* b = GOf(prop.entry); b && !GReady(prop.id) && n < 12)
+                if (GBuilding const* b = GOf(prop.entry); b && n < 12)
                 {
-                    uint32 const level = GLevel(prop.entry);
-                    ss << "~" << Clean(b->name, 40) << "~" << level << "~" << (g_gReady[prop.id] - now) << "~" << b->minutes[std::min<uint32>(level, 3)] * MINUTE;
+                    uint32 const level = std::min<uint32>(GLevel(prop.entry), 3), style = GStyle(prop.entry);
+                    bool const ready = GReady(prop.id);
+                    uint32 const next = ready && level < 3 && b->go[style][level + 1] ? b->price[level + 1] : 0;
+                    ss << "~" << prop.id << "~" << Clean(b->name, 40) << "~" << level << "~" << (ready ? 0 : g_gReady[prop.id] - now)
+                       << "~" << b->minutes[level] * MINUTE << "~" << next;
                     ++n;
                 }
         Send(p, "GS~" + std::to_string(n) + ss.str());
     }
 
-    void OpGarrison(Player* p, std::string const& op)
+    void OpGarrison(Player* p, std::string const& op, uint32 propId = 0)
     {
         if (op == "GLIST")
             return OpGarrisonList(p);
@@ -1738,8 +1744,8 @@ namespace
         Prop* best = nullptr;
         float bestDist = 60.0f;
         for (Prop& prop : site->props)
-            if (IsGarrison(prop.entry))
-                if (float const d = p->GetDistance2d(prop.x, prop.y); d < bestDist)
+            if (IsGarrison(prop.entry) && (!propId || prop.id == propId))
+                if (float const d = propId ? 0.0f : p->GetDistance2d(prop.x, prop.y); d < bestDist)
                 {
                     best = &prop;
                     bestDist = d;
@@ -1775,6 +1781,7 @@ namespace
             SaveG(best->id);
             SaveProp(*site, *best);
             SpawnProp(p->GetMap(), *best, 1u << site->bit);
+            OpGarrisonList(p);
             return Ok(p, b->name + ": building level " + std::to_string(next) + ", ready in " + Minutes(b->minutes[next] * MINUTE) + ".");
         }
         // GCOLLECT: without the profession the mine or garden still yields a small crate once a day
@@ -1831,7 +1838,7 @@ namespace
         if (op == "HOUSE") return OpHouse(p);
         if (op == "STYLE" && a.size() > 1) return OpStyle(p, ToUInt(a[1]));
         if (op == "UNSHARE" && a.size() > 2) return OpUnshare(p, ToUInt(a[1]), ToUInt(a[2]));
-        if (op == "GINFO" || op == "GUP" || op == "GCOLLECT" || op == "GLIST") return OpGarrison(p, op);
+        if (op == "GINFO" || op == "GUP" || op == "GCOLLECT" || op == "GLIST") return OpGarrison(p, op, a.size() > 1 ? ToUInt(a[1]) : 0);
         Err(p, "Unknown request.");
     }
 

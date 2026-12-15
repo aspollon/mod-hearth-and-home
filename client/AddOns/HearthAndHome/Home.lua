@@ -385,16 +385,19 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
   if handler then handler(a); H.RedrawHome() end
 end)
 
--- garrison buildings under construction on the plot you stand on, with their countdown
+-- the garrison buildings of the plot you stand on: countdown while building, an upgrade button once done
 local build = CreateFrame("Frame", "HearthAndHomeConstruction", UIParent)
-build:SetSize(230, 24); build:SetPoint("TOP", UIParent, "TOP", 0, -120)
+build:SetSize(250, 24); build:SetPoint("TOP", UIParent, "TOP", 0, -120)
 build:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
   tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
 build:SetBackdropColor(0, 0, 0, 0.7)
 build:SetMovable(true); build:EnableMouse(true); build:RegisterForDrag("LeftButton")
 build:SetScript("OnDragStart", build.StartMoving); build:SetScript("OnDragStop", build.StopMovingOrSizing)
 build.title = build:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-build.title:SetPoint("TOPLEFT", 8, -6); build.title:SetText("Under construction")
+build.title:SetPoint("TOPLEFT", 8, -6); build.title:SetText("Garrison buildings")
+build.close = CreateFrame("Button", nil, build, "UIPanelCloseButton")
+build.close:SetSize(20, 20); build.close:SetPoint("TOPRIGHT", 0, 0)
+build.close:SetScript("OnClick", function() build.closed = true; build:Hide() end) -- back with /hh buildings or the next plot
 build.lines, build.items = {}, {}
 build:Hide()
 local function Clock(s)
@@ -402,42 +405,67 @@ local function Clock(s)
   if s >= 3600 then return string.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) end
   return string.format("%d:%02d", s / 60, s % 60)
 end
+local function Line(n)
+  local line = build.lines[n]
+  if line then return line end
+  line = { name = build:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), bar = CreateFrame("StatusBar", nil, build),
+    up = CreateFrame("Button", nil, build, "UIPanelButtonTemplate") }
+  line.bar:SetSize(234, 6); line.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  line.bar:SetStatusBarColor(0.9, 0.7, 0.2); line.bar:SetMinMaxValues(0, 1)
+  line.up:SetSize(110, 18)
+  line.up:SetScript("OnClick", function(self) Request("GUP", self.prop) end)
+  line.up:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Upgrade to level " .. (self.level + 1))
+    GameTooltip:AddLine("Costs " .. GetCoinTextureString(self.price) .. ".", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  line.up:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  build.lines[n] = line
+  return line
+end
 local function DrawBuild()
   local now = GetTime()
   local n = 0
   for _, it in ipairs(build.items) do
+    n = n + 1
+    local line, top = Line(n), -8 - n * 26 + 4
     local left = it.doneAt - now
+    line.name:ClearAllPoints(); line.name:SetPoint("TOPLEFT", 8, top)
+    line.bar:ClearAllPoints(); line.bar:SetPoint("TOPLEFT", 8, top - 14)
+    line.up:ClearAllPoints(); line.up:SetPoint("TOPRIGHT", -8, top + 3)
     if left > 0 then
-      n = n + 1
-      local line = build.lines[n]
-      if not line then
-        line = { name = build:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), bar = CreateFrame("StatusBar", nil, build) }
-        line.bar:SetSize(214, 6); line.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-        line.bar:SetStatusBarColor(0.9, 0.7, 0.2); line.bar:SetMinMaxValues(0, 1)
-        build.lines[n] = line
-      end
-      line.name:ClearAllPoints(); line.name:SetPoint("TOPLEFT", 8, -8 - n * 24 + 4)
       line.name:SetText(it.name .. " " .. it.level .. "  |cffffffff" .. Clock(left) .. "|r")
-      line.bar:ClearAllPoints(); line.bar:SetPoint("TOPLEFT", 8, -8 - n * 24 - 10)
-      line.bar:SetValue(it.total > 0 and 1 - left / it.total or 1)
-      line.name:Show(); line.bar:Show()
+      line.bar:SetValue(it.total > 0 and 1 - left / it.total or 1); line.bar:Show(); line.up:Hide()
+    else
+      line.name:SetText(it.name .. " |cffffffff" .. it.level .. "|r")
+      line.bar:Hide()
+      if it.price > 0 then
+        line.up.prop, line.up.level, line.up.price = it.prop, it.level, it.price
+        line.up:SetText("Upgrade " .. math.floor(it.price / 10000) .. "g"); line.up:Show()
+      else
+        line.up:Hide(); line.name:SetText(line.name:GetText() .. "  |cff80ff80max|r")
+      end
     end
+    line.name:Show()
   end
-  for i = n + 1, #build.lines do build.lines[i].name:Hide(); build.lines[i].bar:Hide() end
-  if n == 0 then build:Hide() else build:SetHeight(18 + n * 24); build:Show() end
+  for i = n + 1, #build.lines do build.lines[i].name:Hide(); build.lines[i].bar:Hide(); build.lines[i].up:Hide() end
+  if n == 0 or build.closed then build:Hide() else build:SetHeight(18 + n * 26); build:Show() end
 end
 build:SetScript("OnUpdate", function(self, e)
   self.tick = (self.tick or 0) + e
   if self.tick >= 0.5 then self.tick = 0; DrawBuild() end
 end)
--- GS~count~(name~level~seconds left~seconds in all)*
+-- GS~count~(prop~name~level~seconds left~seconds in all~next level's price)*
 handlers.GS = function(a)
+  local had = #build.items
   build.items = {}
   local now = GetTime()
-  for i = 3, #a, 4 do
-    local left, total = tonumber(a[i + 2]) or 0, tonumber(a[i + 3]) or 0
-    if left > 0 then build.items[#build.items + 1] = { name = a[i], level = a[i + 1], doneAt = now + left, total = total } end
+  for i = 3, #a, 6 do
+    build.items[#build.items + 1] = { prop = tonumber(a[i]) or 0, name = a[i + 1] or "", level = tonumber(a[i + 2]) or 0,
+      doneAt = now + (tonumber(a[i + 3]) or 0), total = tonumber(a[i + 4]) or 0, price = tonumber(a[i + 5]) or 0 }
   end
+  if had == 0 and #build.items > 0 then build.closed = nil end -- a new plot opens the window again
   DrawBuild()
 end
 
@@ -505,6 +533,7 @@ SlashCmdList.HEARTHANDHOME = function(msg)
   end
   -- /hh building, /hh upgrade, /hh collect: the garrison building you stand next to
   local word = (msg or ""):lower():match("^%s*(%a+)")
+  if word == "buildings" then build.closed = nil; Request("GLIST"); return end
   if word == "building" or word == "upgrade" or word == "collect" then
     Request(word == "building" and "GINFO" or word == "upgrade" and "GUP" or "GCOLLECT")
     return

@@ -19,6 +19,7 @@
         uint8 func = GF_NONE;
         uint32 price[4] = {}, minutes[4] = {};
         uint32 go[2][4] = {};   // [look][level], level 0 = construction site
+        uint32 hub[2] = {};     // [look] the shell profession pieces stand in (Alliance hubs), under every level
     };
 
     std::map<uint32, GBuilding> g_gb;
@@ -108,7 +109,7 @@
     {
         g_gb.clear();
         if (QueryResult r = WorldDatabase.Query("SELECT building, name, size, func, price1, price2, price3, minutes1, minutes2, minutes3, "
-                "go_a0, go_a1, go_a2, go_a3, go_h0, go_h1, go_h2, go_h3 FROM hh_garrison_building"))
+                "go_a0, go_a1, go_a2, go_a3, go_h0, go_h1, go_h2, go_h3, hub_a, hub_h FROM hh_garrison_building"))
             do
             {
                 Field* f = r->Fetch();
@@ -128,6 +129,8 @@
                     b.go[0][l] = f[10 + l].Get<uint32>();
                     b.go[1][l] = f[14 + l].Get<uint32>();
                 }
+                b.hub[0] = f[18].Get<uint32>();
+                b.hub[1] = f[19].Get<uint32>();
                 g_gb[b.id] = b;
             } while (r->NextRow());
         if (QueryResult r = CharacterDatabase.Query("SELECT prop, ready_at, node_day FROM hh_garrison"))
