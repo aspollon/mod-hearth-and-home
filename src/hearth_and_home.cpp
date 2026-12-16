@@ -2222,13 +2222,14 @@ namespace
     struct Footing { float x0, y0, x1, y1, top; };
     Footing const* FootingOf(uint32 entry)
     {
-        static Footing const beam { -0.5f, -2.6f, 0.5f, 2.6f, 1.0f }, large { -2.5f, -2.5f, 2.5f, 2.5f, 0.8f },
-            small { -2.0f, -2.0f, 2.0f, 2.0f, 0.8f }, quarter { -5.0f, -5.0f, 0.0f, 0.0f, 0.8f };
+        // no "small": <rpcndr.h> defines it as char on Windows
+        static Footing const beamFoot { -0.5f, -2.6f, 0.5f, 2.6f, 1.0f }, largeFoot { -2.5f, -2.5f, 2.5f, 2.5f, 0.8f },
+            smallFoot { -2.0f, -2.0f, 2.0f, 2.0f, 0.8f }, quarterFoot { -5.0f, -5.0f, 0.0f, 0.0f, 0.8f };
         if (entry < 9501184 || entry > 9501203)
             return nullptr;
         // per city in FileDataID order: Stormwind beam round large small angled, then Silvermoon, Bel'ameth, Orgrimmar
-        static Footing const* const stormwind[] = { &beam, &quarter, &large, &small, &quarter };
-        static Footing const* const other[] = { &beam, &large, &small, &quarter, &quarter };
+        static Footing const* const stormwind[] = { &beamFoot, &quarterFoot, &largeFoot, &smallFoot, &quarterFoot };
+        static Footing const* const other[] = { &beamFoot, &largeFoot, &smallFoot, &quarterFoot, &quarterFoot };
         uint32 const i = entry - 9501184, city = i / 5;
         return (city == 0 || city == 3 ? stormwind : other)[i % 5];
     }
