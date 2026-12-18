@@ -65,6 +65,7 @@
 
     void HouseholdDefaults(Display& d);
     void NameFigure(Display& d, uint32 decorId);
+    bool OutfitFigure(Display& d);
 
     struct BookEntry { std::string name, group; };
     struct AreaEntry { uint32 id = 0, zone = 0, bit = 0; std::string name; };
@@ -869,6 +870,7 @@
         {
             Display d = NewDisplay(CollectionKindOf(p.decorId));
             NameFigure(d, p.decorId);
+            OutfitFigure(d);
             d.lookHex = DefaultLookHex(d.race, d.sex);
             if (!(d.entry = NextDisplayEntry()))
                 return;
@@ -880,6 +882,8 @@
             it->second.lookHex = DefaultLookHex(it->second.race, it->second.sex);
             SaveDisplay(p.id, it->second);
         }
+        if (it->second.gear.empty() && OutfitFigure(it->second)) // service NPCs placed before they came dressed
+            SaveDisplay(p.id, it->second);
         Display const& d = it->second;
         ChrRacesEntry const* race = sChrRacesStore.LookupEntry(d.race);
         uint32 const display = race ? (d.sex ? race->model_f : race->model_m) : 0;

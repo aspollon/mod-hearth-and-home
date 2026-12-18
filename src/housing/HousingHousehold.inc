@@ -255,6 +255,21 @@
         }
     }
 
+    // A service NPC's clothes (character slot -> item, as the customizer stores them): a stranger in underwear is no banker.
+    bool OutfitFigure(Display& d)
+    {
+        switch (d.kind)
+        {
+            case ColInnkeeper: d.gear = { { 3, 2575 }, { 4, 6801 }, { 6, 39 }, { 7, 40 } }; break;      // linen shirt, apron
+            case ColBanker: d.gear = { { 3, 4334 }, { 4, 6834 }, { 6, 6835 }, { 7, 40 } }; break;        // black tuxedo
+            case ColAuctioneer: d.gear = { { 3, 6833 }, { 4, 10036 }, { 6, 10035 }, { 7, 40 } }; break; // tuxedo jacket
+            case ColRepairNpc: d.gear = { { 3, 38 }, { 4, 6226 }, { 6, 39 }, { 7, 40 } }; break;         // smith's apron
+            case ColTrainer: d.gear = { { 3, 6096 }, { 4, 56 }, { 6, 1395 }, { 7, 55 } }; break;         // apprentice robe
+            default: return false;
+        }
+        return true;
+    }
+
     // A new figure's name: a trainer says what it teaches.
     void NameFigure(Display& d, uint32 decorId)
     {
