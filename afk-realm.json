@@ -4,7 +4,39 @@
     "addons": [
       "client/AddOns/HearthAndHome",
       "client/AddOns/EsteriaHousing"
-    ]
+    ],
+    "patch": {
+      "files": [
+        {
+          "from": "client/World/Maps/HomeInterior/HomeInterior.wdt",
+          "to": "World\\Maps\\HomeInterior\\HomeInterior.wdt"
+        }
+      ],
+      "edits": [
+        {
+          "file": "DBFilesClient\\Map.dbc",
+          "copyRows": {
+            "match": {
+              "0": 35
+            },
+            "set": {
+              "0": 2783,
+              "1": "HomeInterior",
+              "2": 1,
+              "5": "Home",
+              "7": "Home",
+              "8": "Home",
+              "11": "Home",
+              "12": "Home",
+              "13": "Home",
+              "22": 0,
+              "65": 40
+            }
+          }
+        }
+      ]
+    },
+    "why": "House interiors stand on a map of their own, 2783 \"Home\": empty, no terrain, no walls but the house's own. The client learns the map from one row in Map.dbc and an empty map layout."
   },
   "patches": [
     {

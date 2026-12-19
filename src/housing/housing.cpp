@@ -1583,7 +1583,7 @@ namespace
 
     // Stepping onto or off a camp or plot tells the editor, which only learns of houses from the server.
     // After a login inside a house the client can stand the player before the room pieces' collision exists, and they
-    // fall out under the house (onto the Stockade's map below, or into the void): put anyone below the basement back.
+    // fall out under the house (into the void under the Home map): put anyone below the basement back.
     void CatchFallers()
     {
         for (auto const& [id, session] : sWorldSessionMgr->GetAllSessions())
@@ -1593,7 +1593,7 @@ namespace
                 continue;
             House* house = HouseOfInstance(player->GetMap());
             RoomTemplate const* t = house ? Room(*house) : nullptr;
-            // A map 35 instance with no house may be the stock dungeon, so only a real house is rescued here.
+            // Only a real house is rescued here.
             // The login path sends an unbound instance home at once.
             if (!t || player->GetPositionZ() > t->Origin(2) + MinLevel * Rooms::LevelHeight - 6.0f)
                 continue;
