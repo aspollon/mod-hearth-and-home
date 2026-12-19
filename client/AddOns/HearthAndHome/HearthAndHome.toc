@@ -2,7 +2,7 @@
 ## Title: Hearth & Home
 ## Notes: Camps, plots and houses: the house editor with its decor chest, catalog, gizmo and room layout, outdoors and inside. Needs the mod-hearth-and-home server module and the CoA64 client.
 ## Author: aspollon
-## Version: 0.9.8
+## Version: 0.9.9
 ## SavedVariables: HearthAndHomeDB
 
 Atlas.lua
@@ -16,4 +16,8 @@ Commerce.lua
 Adventure.lua
 Collections.lua
 Household.lua
+Styles.lua
+WorldHome.lua
+MinimapHomes.lua
+ApartmentGM.lua
 Home.lua

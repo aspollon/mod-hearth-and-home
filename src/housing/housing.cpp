@@ -40,9 +40,14 @@
 #include "Spell.h"
 #include "World.h"
 #include "WorldSessionMgr.h"
+#include "Random.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "DBCStores.h"
+#include "CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "Tokenize.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
@@ -51,6 +56,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <mutex>
 #include <unordered_map>
@@ -239,6 +245,8 @@ namespace
     void (*s_hhRefresh)(uint32 propId) = nullptr;                          // Hearth & Home spawns the pieces again
     std::vector<ExteriorPiece> s_exterior;
     std::map<uint32, std::string> s_exteriorStyles;                    // style -> name
+    std::unordered_map<uint32, std::string> s_styleCategory;           // the style browser's tab: Vanilla, StarCraft, Custom
+    std::set<uint32> s_bareStyles;                                     // styles without a foundation unless the owner adds one
     std::map<uint32, Fixture> s_fixtures;                              // component -> part
     std::unordered_map<uint32, std::vector<std::pair<uint8, Rooms::Hook>>> s_fixtureHooks; // shape -> (type, hook)
     std::map<std::tuple<uint32, uint8, uint32, uint8>, uint32> s_plotFixture; // neighborhood, plot, theme, type -> component
@@ -308,6 +316,14 @@ namespace
     constexpr uint32 ServiceDecorBase = 40000;
     constexpr uint8 ServiceKindOf(uint32 decorId) { return decorId > ServiceDecorBase && decorId <= ServiceDecorBase + 7 ? uint8(decorId - ServiceDecorBase) : 0; }
     void LoadCommerce();
+    void LoadWorldHomes();
+    void LoadWorldHomeConfig();
+    void WorldHomeUpdate(uint32 diff);
+    bool Floating(uint32 style);
+    bool OnFloatingHome(Player* p);
+    extern std::map<ObjectGuid, uint32> s_settling;
+    bool WorldHomeDoor(Player* player, GameObject* go);
+    bool ApartmentSelect(Player* player, GameObject* go, uint32 sender, uint32 action);
     void SpawnMerchant(Map* map, Placed const& p);
     void ShopPlaced(House const& house, Placed const& p, Player* player, CharacterDatabaseTransaction trans);
     void ShopRemoved(uint64 placedId, CharacterDatabaseTransaction trans);
@@ -762,6 +778,8 @@ namespace
         s_plots.clear();
         s_exterior.clear();
         s_exteriorStyles.clear();
+        s_bareStyles.clear();
+        s_styleCategory.clear();
         s_plotLook.clear();
         s_plotHouse.clear();
         s_fixtures.clear();
@@ -801,10 +819,15 @@ namespace
                 Field* f = result->Fetch();
                 s_plotFixture[{ f[0].Get<uint32>(), f[1].Get<uint8>(), f[2].Get<uint32>(), f[3].Get<uint8>() }] = f[4].Get<uint32>();
             } while (result->NextRow());
-        if (QueryResult result = WorldDatabase.Query("SELECT style, name FROM housing_exterior_style"))
+        if (QueryResult result = WorldDatabase.Query("SELECT style, name, foundation, category FROM housing_exterior_style"))
             do
-                s_exteriorStyles[result->Fetch()[0].Get<uint32>()] = result->Fetch()[1].Get<std::string>();
-            while (result->NextRow());
+            {
+                Field* f = result->Fetch();
+                s_exteriorStyles[f[0].Get<uint32>()] = f[1].Get<std::string>();
+                s_styleCategory[f[0].Get<uint32>()] = f[3].Get<std::string>();
+                if (!f[2].Get<uint8>())
+                    s_bareStyles.insert(f[0].Get<uint32>());
+            } while (result->NextRow());
         if (QueryResult result = CharacterDatabase.Query("SELECT neighborhood_id, plot, style, offset_x, offset_y, turn, offset_z, scale "
             "FROM housing_plot_style"))
             do
@@ -840,8 +863,13 @@ namespace
                 for (int i = 0; i < 3; ++i) e.pos[i] = f[2 + i].Get<float>();
                 e.rotDeg = f[5].Get<float>();
                 e.style = f[6].Get<uint32>(); e.matX = f[7].Get<float>(); e.matZ = f[8].Get<float>();
+                // entry 0 on a door hook: the house model has its own door (a converted .glb house); a GOOBER piece is
+                // itself the front door (the vault seal). A .glb house is a GENERIC piece: the client loads only a WMO
+                // for a MAP_OBJECT, never an M2.
                 GameObjectTemplate const* go = sObjectMgr->GetGameObjectTemplate(e.entry);
-                if (!go || (go->type != GAMEOBJECT_TYPE_MAP_OBJECT && e.role != "front_door"))
+                bool const doorless = e.role == "door_hook" && !e.entry;
+                if (!doorless && (!go || (go->type != GAMEOBJECT_TYPE_MAP_OBJECT && go->type != GAMEOBJECT_TYPE_GOOBER
+                    && go->type != GAMEOBJECT_TYPE_GENERIC && e.role != "front_door")))
                 {
                     LOG_ERROR("module", "housing: exterior piece names a non map-object gameobject_template {}; skipped", e.entry);
                     continue;
@@ -955,6 +983,7 @@ namespace
         LoadAdventure();
         LoadCollections();
         LoadDisplays();
+        LoadWorldHomes();
         s_loaded = true;
         LOG_INFO("module", "housing: loaded {} catalog entries, {} room templates, {} room kinds, {} houses, {} neighborhoods",
             s_catalog.size(), s_rooms.size(), s_kinds.size(), s_houses.size(), s_hoods.size());
@@ -1783,6 +1812,7 @@ namespace
             after = "'" + Json(p) + "'";
             ShopPlaced(*house, p, player, trans);
             HouseholdPlaced(p, house->account, trans);
+            sLegacyMgr->CreditOnce(player, LEGACY_HOMESTEADING, 5, LEGACY_MILESTONE_DECOR, e.decorId);
             Spawn(map, p);
             MerchantJustPlaced(player, p);
         }
@@ -1846,6 +1876,8 @@ namespace
                     s_pendingHood[player->GetGUID()] = hood->second;
                 s_returnHood.erase(hood);
             }
+            if (!IsNeighborhoodMap(to.GetMapId()))
+                s_settling[player->GetGUID()] = 0; // the island it was entered from may be gone
             player->TeleportTo(to.GetMapId(), to.GetPositionX(), to.GetPositionY(), to.GetPositionZ(), to.GetOrientation());
         }
         else
@@ -2092,10 +2124,11 @@ namespace
             if (!Fits(layouts, room, piece, kind, house.MaxLevel()))
                 return "Those stairs no longer fit there, or the floor below is taken.";
             auto const top = Rooms::Attach(s_kinds, layouts, room, piece, StairwellTop);
-            uint32 const price = RoomPrice(s_kinds.at(stairwell));
+            uint32 const price = sLegacyMgr->Discounted(player, RoomPrice(s_kinds.at(stairwell)), "room_discount_pct");
             if (!player->HasEnoughMoney(price))
                 return "You cannot afford that room.";
             player->ModifyMoney(-int32(price));
+            sLegacyMgr->Credit(player, LEGACY_HOMESTEADING, 15);
             SaveRoom(house, { stairwell, top->x, top->y, top->quarter, int8(top->level - 1) });
             SaveRoom(house, *top);
             RoomsChanged(player->GetMap(), house);
@@ -2105,10 +2138,11 @@ namespace
             return IsStairwell(kind) ? "That stairwell no longer fits there, or the floor above is taken."
                 : "That room no longer fits there.";
         auto const placed = Rooms::Attach(s_kinds, layouts, room, piece, kind);
-        uint32 const price = RoomPrice(s_kinds.at(kind));
+        uint32 const price = sLegacyMgr->Discounted(player, RoomPrice(s_kinds.at(kind)), "room_discount_pct");
         if (!player->HasEnoughMoney(price))
             return "You cannot afford that room.";
         player->ModifyMoney(-int32(price));
+        sLegacyMgr->Credit(player, LEGACY_HOMESTEADING, 15);
         SaveRoom(house, *placed);
         if (IsStairwell(kind))
             SaveRoom(house, { StairwellTop, placed->x, placed->y, placed->quarter, int8(placed->level + 1) });
@@ -2129,10 +2163,11 @@ namespace
             return "There is no space for stairs above that.";
         if (house.rooms.size() + 1 > MaxRooms(house))
             return "Your house already has the most rooms it can hold.";
-        uint32 const price = RoomPrice(s_kinds.at(below->kind));
+        uint32 const price = sLegacyMgr->Discounted(player, RoomPrice(s_kinds.at(below->kind)), "room_discount_pct");
         if (!player->HasEnoughMoney(price))
             return "You cannot afford that room.";
         player->ModifyMoney(-int32(price));
+        sLegacyMgr->Credit(player, LEGACY_HOMESTEADING, 15);
         HouseRoom& r = house.rooms[room];
         r.layout.kind = below->kind;
         CharacterDatabase.Execute("UPDATE housing_room_layout SET kind = {} WHERE room_id = {}", r.layout.kind, r.id);
@@ -2320,6 +2355,7 @@ namespace
         std::vector<uint32> doorEntries;
         std::vector<std::pair<float, float>> doorMats; // x out of the door, z up
         uint32 frontDoor = 0;
+        bool selfDoor = false; // a piece of this style is clickable: it is the front door, so no mat
         PlotLook const l = LookOf(lot);
         // where the house stands: the plot's spot, moved and turned as its owner set it
         float const hx = plot.house[0] + l.dx, hy = plot.house[1] + l.dy, hz = plot.house[2] + l.dz;
@@ -2369,22 +2405,29 @@ namespace
                 continue;
             if (e.role == "door_hook")
             {
-                doors.push_back(h);
+                doors.push_back({ h.x * s, h.y * s, h.z * s, h.rotDeg });
                 doorEntries.push_back(e.entry);
                 doorMats.push_back({ e.matX, e.matZ });
                 continue;
             }
-            Rooms::Pose const p = Rooms::OnPlot(hx, hy, hz, yaw, h);
-            out.push_back({ e.entry, p.x, p.y, p.z, p.yaw });
+            Rooms::Pose const p = Rooms::OnPlot(hx, hy, hz, yaw, { h.x * s, h.y * s, h.z * s, h.rotDeg });
+            Placement piece{ e.entry, p.x, p.y, p.z, p.yaw };
+            piece.scale = s;
+            out.push_back(piece);
+            if (GameObjectTemplate const* go = sObjectMgr->GetGameObjectTemplate(e.entry))
+                selfDoor = selfDoor || go->type == GAMEOBJECT_TYPE_GOOBER;
         }
         if (!doors.empty())
         {
             size_t const i = Rooms::FrontDoor(hx, hy, hz, yaw, doors, plot.corner[0], plot.corner[1]);
             Rooms::Pose const p = Rooms::OnPlot(hx, hy, hz, yaw, doors[i]);
-            Placement piece{ doorEntries[i], p.x, p.y, p.z, p.yaw };
-            piece.scale = s;
-            out.push_back(piece);
-            if (frontDoor)
+            if (doorEntries[i])
+            {
+                Placement piece{ doorEntries[i], p.x, p.y, p.z, p.yaw };
+                piece.scale = s;
+                out.push_back(piece);
+            }
+            if (frontDoor && !selfDoor)
                 out.push_back({ frontDoor, p.x + p.nx * doorMats[i].first * s, p.y + p.ny * doorMats[i].first * s,
                     p.z + doorMats[i].second * s, p.yaw });
             if (door)
@@ -2398,7 +2441,7 @@ namespace
     }
 
     // One exterior piece, a temporary GameObject in a neighborhood's instance (sized before it enters the map, as Spawn).
-    ObjectGuid SpawnPiece(Map* map, Placement const& p)
+    ObjectGuid SpawnPiece(Map* map, Placement const& p, bool large = false)
     {
         GameObjectTemplate const* info = sObjectMgr->GetGameObjectTemplate(p.entry);
         if (!info)
@@ -2414,6 +2457,8 @@ namespace
             return ObjectGuid::Empty;
         }
         go->SetObjectScale(p.scale);
+        if (large) // a world home on a continent: seen from far off, not popping in at the usual 100 yd
+            go->SetVisibilityDistanceOverride(VisibilityDistanceType::Large);
         go->SetRespawnTime(0);
         go->SetSpawnedByDefault(false);
         map->AddToMap(go, false);
@@ -2435,6 +2480,9 @@ namespace
         lots.erase(it);
     }
 
+    constexpr uint8 NoSkirtArtKit = 255; // the client (Extensions/Foundation) draws no foundation under this art kit
+    std::vector<ObjectGuid> SpawnPieces(Map* map, std::vector<Placement> const& pieces, uint8 artKit, bool large);
+
     // The house on a plot, rebuilt in its neighborhood's live instance (map, else the live one, if any) after anything
     // about it changed; nothing stands on a free plot.
     void RefreshExterior(Lot const& lot, Map* map = nullptr)
@@ -2454,10 +2502,8 @@ namespace
         ClearExterior(map, lot.second);
         if (!s_plotHouse.count(lot))
             return;
-        auto& spawned = s_lotSpawned[map->GetInstanceId()][lot.second];
-        for (Placement const& p : Exterior(lot, *plot))
-            if (ObjectGuid const guid = SpawnPiece(map, p); !guid.IsEmpty())
-                spawned.push_back(guid);
+        s_lotSpawned[map->GetInstanceId()][lot.second] = SpawnPieces(map, Exterior(lot, *plot),
+            s_bareStyles.count(LookOf(lot).style) ? NoSkirtArtKit : 0, false);
     }
 
     // A neighborhood instance's houses and outdoor decor, once, as the first player arrives.
@@ -2764,11 +2810,12 @@ namespace
         data << uint16(plot.index + 1) << status << s_config.plotPrice << uint8(0) << HoodName(*hood) << owner << message;
         PlotLook const l = LookOf(lot);
         data << l.style << l.dx << l.dy << l.dz << l.turn << l.scale << PlotReachYd;
-        uint8 const styles = status == PlotYours ? uint8(std::min<size_t>(s_exteriorStyles.size(), 255)) : 0;
+        size_t const onPlots = std::count_if(s_exteriorStyles.begin(), s_exteriorStyles.end(), [](auto const& e) { return !Floating(e.first); });
+        uint8 const styles = status == PlotYours ? uint8(std::min<size_t>(onPlots, 255)) : 0; // islands are world homes only
         data << styles;
         size_t n = 0;
         for (auto const& [id, name] : s_exteriorStyles)
-            if (n++ < styles)
+            if (!Floating(id) && n++ < styles)
                 data << id << name;
         ByteBuffer parts;
         uint8 types = 0;
@@ -3100,11 +3147,15 @@ namespace
         if (!(RightsIn(player, *hood) & RightBuy))
             return hood->kind == HoodGuild ? "Your guild rank may not buy plots here."
                 : "Only the owner and those they invite may buy plots here.";
-        if (!player->HasEnoughMoney(s_config.plotPrice))
+        uint32 const price = sLegacyMgr->Discounted(player, s_config.plotPrice, "plot_discount_pct");
+        if (!player->HasEnoughMoney(price))
             return "You cannot afford this plot.";
         std::string const error = ClaimPlot(player, *hood, plot, houseId);
         if (error.empty())
-            player->ModifyMoney(-int32(s_config.plotPrice));
+        {
+            player->ModifyMoney(-int32(price));
+            sLegacyMgr->Credit(player, LEGACY_HOMESTEADING, 50);
+        }
         return error;
     }
 
@@ -3232,6 +3283,7 @@ namespace
 #include "HousingAdventure.inc"
 #include "HousingCollections.inc"
 #include "HousingHousehold.inc"
+#include "HousingWorldHome.inc"
 
     void HandleAction(WorldSession* session, WorldPacket& packet)
     {
@@ -3248,10 +3300,14 @@ namespace
         {
             std::string text;
             packet >> text;
-            if (text.rfind("adv\t", 0) == 0) // section 3 shares the commerce channel
+            if (text.rfind("pick\t", 0) == 0)
+                HandlePick(player, Split(text));
+            else if (text.rfind("adv\t", 0) == 0) // section 3 shares the commerce channel
                 HandleAdventure(player, Split(text));
             else if (text.rfind("col\t", 0) == 0) // and section 4
                 HandleCollection(player, Split(text));
+            else if (text.rfind("wh\t", 0) == 0) // and world homes
+                HandleWorldHome(player, Split(text));
             else
                 HandleCommerce(player, text);
             return;
@@ -3518,7 +3574,7 @@ namespace
             {
                 uint32 style;
                 packet >> style;
-                if (s_exteriorStyles.count(style))
+                if (s_exteriorStyles.count(style) && !Floating(style))
                     look.style = style;
                 else
                     message = "That house style is not available.";
@@ -3597,7 +3653,8 @@ namespace
             uint16 count;
             packet >> decorId >> count;
             auto entry = s_catalog.find(decorId);
-            uint32 const price = entry == s_catalog.end() ? 0 : DecorPrice(entry->second) * count; // at most 100 x 5 g
+            uint32 const price = entry == s_catalog.end() ? 0     // at most 100 x 5 g
+                : sLegacyMgr->Discounted(player, DecorPrice(entry->second) * count, "decor_discount_pct");
             Owned& o = s_owned[account][decorId];
             if (entry == s_catalog.end() || entry->second.siteEntry || count < 1 || count > 100 || o.owned + count > 1000)
                 error = "That decor cannot be bought.";
@@ -3644,8 +3701,8 @@ namespace
         {
             uint8 what;
             packet >> what;
-            uint32 const price = what == UpgradeFloors ? FloorPrice(*own) : what == UpgradeDecor ? DecorPrice(*own)
-                : what == UpgradeRooms ? RoomLimitPrice(*own) : 0;
+            uint32 const price = sLegacyMgr->Discounted(player, what == UpgradeFloors ? FloorPrice(*own)
+                : what == UpgradeDecor ? DecorPrice(*own) : what == UpgradeRooms ? RoomLimitPrice(*own) : 0, "room_discount_pct");
             if (!price)
                 error = "That is already as large as it gets.";
             else if (!player->HasEnoughMoney(price))
@@ -3653,6 +3710,7 @@ namespace
             else
             {
                 player->ModifyMoney(-int32(price));
+                sLegacyMgr->Credit(player, LEGACY_HOMESTEADING, 15);
                 if (what == UpgradeFloors || what == UpgradeRooms)
                 {
                     if (what == UpgradeFloors)
@@ -3843,18 +3901,22 @@ namespace
         bool OnGossipHello(Player* player, GameObject* go) override
         {
             std::lock_guard<std::recursive_mutex> guard(s_lock);
-            Hood const* hood = s_config.enabled && s_loaded ? HoodOfMap(go->GetMap()) : nullptr;
+            if (!s_config.enabled || !s_loaded)
+                return true;
+            Hood const* hood = HoodOfMap(go->GetMap());
             if (!hood)
             {
-                // Hearth & Home: a retail house on a plot in the open world; the plot says whose it is
-                if (s_config.enabled && s_loaded && s_doorOwner)
-                    if (uint32 const owner = s_doorOwner(go))
-                    {
-                        uint32 const prop = s_doorProp ? s_doorProp(go) : 0;
-                        std::string const error = HHEnterOwned(player, owner, prop);
-                        if (!error.empty())
-                            ChatHandler(player->GetSession()).SendNotification("%s", error.c_str());
-                    }
+                // Esteria's world homes first; else Hearth & Home: a retail house on a plot in the open world
+                if (!WorldHomeDoor(player, go))
+                    // Hearth & Home: a retail house on a plot in the open world; the plot says whose it is
+                    if (s_config.enabled && s_loaded && s_doorOwner)
+                        if (uint32 const owner = s_doorOwner(go))
+                        {
+                            uint32 const prop = s_doorProp ? s_doorProp(go) : 0;
+                            std::string const error = HHEnterOwned(player, owner, prop);
+                            if (!error.empty())
+                                ChatHandler(player->GetSession()).SendNotification("%s", error.c_str());
+                        }
                 return true;
             }
             for (auto const& [lot, houseId] : s_plotHouse)
@@ -3875,6 +3937,14 @@ namespace
                     ChatHandler(player->GetSession()).SendNotification("This is someone's home. The owner has not opened it to you.");
                 break;
             }
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, GameObject* go, uint32 sender, uint32 action) override
+        {
+            std::lock_guard<std::recursive_mutex> guard(s_lock);
+            if (s_config.enabled && s_loaded)
+                ApartmentSelect(player, go, sender, action);
             return true;
         }
     };
@@ -3964,6 +4034,7 @@ namespace
             s_config.maxAnimated = sConfigMgr->GetOption<uint32>("HearthAndHome.Interior.MaxAnimatedDisplays", 12);
             s_config.repairDiscount = std::min<uint32>(25, sConfigMgr->GetOption<uint32>("HearthAndHome.Interior.RepairDiscount", 10));
             s_config.hearthCooldown = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("HearthAndHome.Interior.HearthCooldownMinutes", 30), 1, 1440);
+            LoadWorldHomeConfig();
             if (s_config.enabled && !s_loaded && sObjectMgr->GetGameObjectTemplates()->size())
                 Load(); // a .reload config that turns housing on after startup
             ApplyHooks();
@@ -3998,7 +4069,10 @@ namespace
                 SweepOrders();
             }
             if (s_loaded)
+            {
                 TrainingTick(diff);
+                WorldHomeUpdate(diff);
+            }
             if (s_config.enabled && s_loaded && (s_siteWatch += diff) >= 1000)
             {
                 WatchSites();
@@ -4070,7 +4144,11 @@ namespace
                 return;
             }
             if (!IsHousingMap(map->GetId()))
+            {
+                if (OnFloatingHome(player)) // logging in on one, or travelling there
+                    s_settling[player->GetGUID()] = 0;
                 return;
+            }
             s_pending.erase(player->GetGUID());
             bool const loading = player->GetSession()->PlayerLoading();
             House* house = HouseOfInstance(map);
@@ -4109,11 +4187,17 @@ namespace
                     return;
                 return SendAway(player, false);
             }
-            if (!MayEnter(player, *house)) // relogged into a house its owner has since closed to them
+            bool const picked = ConsumePick(player, *house);
+            if (!picked && !MayEnter(player, *house)) // relogged into a house its owner has since closed to them
                 return SendAway(player, true);
-            s_lastHouse[player->GetGUID()] = house->id;
-            CharacterDatabase.Execute("REPLACE INTO housing_last_house (guid, house_id, updated_at) VALUES ({}, {}, {})",
-                player->GetGUID().GetCounter(), house->id, uint32(GameTime::GetGameTime().count()));
+            if (!picked)
+            {
+                s_lastHouse[player->GetGUID()] = house->id;
+                CharacterDatabase.Execute("REPLACE INTO housing_last_house (guid, house_id, updated_at) VALUES ({}, {}, {})",
+                    player->GetGUID().GetCounter(), house->id, uint32(GameTime::GetGameTime().count()));
+            }
+            else
+                s_lastHouse.erase(player->GetGUID());
             if (house->account == player->GetSession()->GetAccountId())
             {
                 CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
@@ -4454,4 +4538,6 @@ void AddSC_hh_housing()
     new EsteriaHousingGuilds();
     new EsteriaHousingWorld();
     new EsteriaHousingMaps();
+    new EsteriaHousingWorldHomes();
+    new worldhome_commandscript();
 }

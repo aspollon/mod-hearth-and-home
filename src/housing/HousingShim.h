@@ -22,6 +22,24 @@ namespace HousingShim
         void LoadBank() { }
     };
     inline NoStorage& Digital(Player*) { static NoStorage s; return s; }
+
+    // Esteria's City Watch (arrests, the Underbelly Fence's lockpicks): CoA has none.
+    constexpr bool CrimeSystem = false;
+    constexpr uint32 FenceLockpickEntry = 0;
+
+    // Esteria's account-wide Legacy talents: no credit, no discounts.
+    struct NoLegacy
+    {
+        template <class... A> void Credit(A&&...) { }
+        template <class... A> void CreditOnce(A&&...) { }
+        template <class... A> void CreditAccount(A&&...) { }
+        template <class W, class... A> uint32 Discounted(W&&, uint32 price, A&&...) { return price; }
+        template <class... A> float ModAccount(A&&...) { return 0.0f; }
+    };
+    inline NoLegacy* Legacy() { static NoLegacy l; return &l; }
 }
+
+#define sLegacyMgr HousingShim::Legacy()
+enum { LEGACY_HOMESTEADING = 0, LEGACY_MILESTONE_DECOR = 0, LEGACY_MILESTONE_WORLD_HOME = 0 };
 
 #endif
