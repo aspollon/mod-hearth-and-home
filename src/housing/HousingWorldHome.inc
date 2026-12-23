@@ -425,10 +425,10 @@
         {
             float x, y, reach;
             bool operator()(WorldObject* o) const { return o->GetExactDist2d(x, y) <= reach; }
-        } near{ h.pos[0], h.pos[1], r + std::max(s_wh.clearance, s_wh.mobClearance) };
+        } nearby{ h.pos[0], h.pos[1], r + std::max(s_wh.clearance, s_wh.mobClearance) };
         std::list<WorldObject*> found;
-        Acore::WorldObjectListSearcher<Near> searcher(player, found, near, GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_GAMEOBJECT);
-        Cell::VisitObjects(h.pos[0], h.pos[1], map, searcher, near.reach);
+        Acore::WorldObjectListSearcher<Near> searcher(player, found, nearby, GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_GAMEOBJECT);
+        Cell::VisitObjects(h.pos[0], h.pos[1], map, searcher, nearby.reach);
         auto const node = [](GameObject const* go) {
             if (go->GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE)
                 return true;
