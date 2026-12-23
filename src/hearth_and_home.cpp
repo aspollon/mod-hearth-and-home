@@ -756,7 +756,10 @@ namespace
             return;
         }
         static std::set<uint32> s_built;
-        if (s_warned.erase(prop.id) | s_built.insert(prop.id).second)
+        // both always run: a warned prop that comes back is logged again
+        bool const wasWarned = s_warned.erase(prop.id) != 0;
+        bool const firstBuild = s_built.insert(prop.id).second;
+        if (wasWarned || firstBuild)
             LOG_ERROR("module", "Hearth & Home: prop {} (entry {}) built with {} pieces in phase mask {} on map {}", prop.id,
                 prop.entry, all.size(), phaseMask, map->GetId());
         prop.live = all.front();
