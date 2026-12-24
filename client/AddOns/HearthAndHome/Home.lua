@@ -46,8 +46,8 @@ f:SetPoint("CENTER", 0, 40)
 f:SetFrameStrata("DIALOG")
 f.title:SetText(ADDON)
 local box = K.Inset(f, -116, 16)
-local pages = K.Tabs(f, box, { "Camp", "Plots" }, function(i) HH.tab = i; f:PickTab(i); H.RedrawHome() end)
-local campPage, plotPage = pages[1], pages[2]
+local pages = K.Tabs(f, box, { "Camp", "Plots", "Ship" }, function(i) HH.tab = i; f:PickTab(i); H.RedrawHome() end)
+local campPage, plotPage, shipPage = pages[1], pages[2], pages[3]
 
 local function Text(parent, template, width)
   local t = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
@@ -293,10 +293,34 @@ ShowBuilders = function(plotId, label)
   RedrawBuilders()
 end
 
+-- ------------------------------------------------------------------------------------------------ ship
+-- Seamless Sea's ship and shipyard (EsteriaShips addon), reachable from here as well as from the spyglass.
+local shipStatus = Text(shipPage, "GameFontHighlight")
+shipStatus:SetPoint("TOPLEFT", 10, -12)
+local shipWindowBtn = K.Button(shipPage, "Your ship", 170)
+shipWindowBtn:SetPoint("TOPLEFT", shipStatus, "BOTTOMLEFT", 0, -14)
+shipWindowBtn:SetScript("OnClick", function() if EsteriaShips_Toggle then EsteriaShips_Toggle() end end)
+local yardBtn = K.Button(shipPage, "Shipyard: decorate the deck", 220)
+yardBtn:SetPoint("TOPLEFT", shipWindowBtn, "BOTTOMLEFT", 0, -8)
+yardBtn:SetScript("OnClick", function() if EsteriaShips_OpenShipyard then f:Hide(); EsteriaShips_OpenShipyard() end end)
+local shipHelp = Text(shipPage, "GameFontDisableSmall")
+shipHelp:SetPoint("TOPLEFT", yardBtn, "BOTTOMLEFT", 0, -14)
+shipHelp:SetText("Your ship is your home at sea. Buy hulls from a shipwright at the harbours, call your ship with the "
+  .. "whistle in deep water, and furnish its deck in the shipyard the way you furnish a house. The shipyard opens while "
+  .. "you stand aboard your own Sloop or larger (or a Vrykul longboat).")
+
+function H.RedrawShip()
+  local have = EsteriaShips_Toggle ~= nil
+  shipStatus:SetText(have and "Ship and shipyard" or "|cffff6060The ship addon (EsteriaShips) is not loaded.|r")
+  if have then shipWindowBtn:Enable() else shipWindowBtn:Disable() end
+  if EsteriaShips_OpenShipyard then yardBtn:Enable() else yardBtn:Disable() end
+end
+
 function H.RedrawHome()
   if not f:IsShown() then return end
   f.status:SetText(HH.available == false and "No answer from the realm." or "Your camp and your plots")
-  if (HH.tab or 1) == 1 then RedrawCamp() else RedrawPlots() end
+  local tab = HH.tab or 1
+  if tab == 1 then RedrawCamp() elseif tab == 2 then RedrawPlots() else H.RedrawShip() end
 end
 
 function H.ToggleHome(tab)
