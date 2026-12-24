@@ -393,11 +393,8 @@ modelLoader:SetScript("OnUpdate", function(_, elapsed)
   modelWait = math.min(1.0, (GetTime() - started) * 0.5 + 0.05) -- breathe longer after a slow download
 end)
 
-local tiles = {}
-for i = 1, COLS * ROWS do
-  local t = CreateFrame("Button", nil, chest)
-  t:SetSize(TILE, TILE)
-  t:SetPoint("TOPLEFT", 64 + ((i - 1) % COLS) * (TILE + GAP), -50 - math.floor((i - 1) / COLS) * (TILE + GAP))
+-- Shared with the Shipyard. Selection and inventory remain with the caller.
+function H.StyleDecorTile(t)
   t.frame = H.Atlas(t:CreateTexture(nil, "BORDER"), "house-chest-list-item-default"); t.frame:SetAllPoints()
   local hl = H.ButtonTexture(t, "Highlight", "house-chest-list-item-active")
   if hl then hl:SetBlendMode("ADD") end
@@ -409,6 +406,33 @@ for i = 1, COLS * ROWS do
   t.count:SetPoint("BOTTOMRIGHT", -6, 5)
   t.name = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- camp and plot pieces: no picture, their name
   t.name:SetPoint("TOPLEFT", 6, -6); t.name:SetPoint("BOTTOMRIGHT", -6, 16); t.name:SetJustifyV("MIDDLE")
+end
+
+function H.PaintDecorTile(t, decorId, fileDataId)
+  if t.name then t.name:Hide() end
+  local thumb = H.THUMBNAILS and H.THUMBNAILS[H.SHOP_MODEL[decorId] or decorId]
+  if thumb then
+    t.thumb:SetAlpha(1)
+    t.thumb:SetTexture("retail/" .. thumb[1] .. ".blp"); t.thumb:SetTexCoord(0, thumb[2], 0, thumb[2])
+    t.thumb:Show(); t.model:Hide()
+  elseif fileDataId >= 2147483648 then -- a WMO decor (high bit) without a picture: no M2 to preview
+    t.thumb:Hide(); t.model:Hide()
+  else
+    t.thumb:Hide(); t.model:Show()
+    if t.fdid ~= fileDataId then
+      t.fdid = fileDataId
+      t.model:ClearModel()
+      H.QueueModel(t, fileDataId)
+    end
+  end
+end
+
+local tiles = {}
+for i = 1, COLS * ROWS do
+  local t = CreateFrame("Button", nil, chest)
+  t:SetSize(TILE, TILE)
+  t:SetPoint("TOPLEFT", 64 + ((i - 1) % COLS) * (TILE + GAP), -50 - math.floor((i - 1) / COLS) * (TILE + GAP))
+  H.StyleDecorTile(t)
   t:SetScript("OnClick", function(self)
     local e = self.entry
     if not e then return end
