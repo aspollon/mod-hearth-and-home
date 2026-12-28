@@ -28,6 +28,8 @@
 #include "Mail.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MiscPackets.h"
+#include "Weather.h"
 #include "ObjectMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -4126,6 +4128,13 @@ namespace
             }, 1s);
         }
 
+        // The Home map has no zone, so the core never tells a client that comes in from the rain that it has stopped:
+        // fog, rain and wet floors stayed on inside the house. Leaving it, the zone outside sends its weather again.
+        static void ClearWeather(Player* player)
+        {
+            player->SendDirectMessage(WorldPackets::Misc::Weather(WEATHER_STATE_FINE, 0.0f, true).Write());
+        }
+
         void OnPlayerEnterAll(Map* map, Player* player) override
         {
             std::lock_guard<std::recursive_mutex> guard(s_lock);
@@ -4209,6 +4218,13 @@ namespace
             PushMerchantNames(player, map);
             PushDisplayNames(player, map);
             SendState(player);
+            ClearWeather(player);
+            ObjectGuid const guid = player->GetGUID();
+            player->m_Events.AddEventAtOffset([guid]() { // again once the client has the house on screen
+                std::lock_guard<std::recursive_mutex> lock(s_lock);
+                if (Player* p = ObjectAccessor::FindPlayer(guid); p && p->IsInWorld() && HouseOfInstance(p->GetMap()))
+                    ClearWeather(p);
+            }, 3s);
             if (loading)
                 HoldUntilFloors(player);
         }
@@ -4354,7 +4370,18 @@ namespace
     class HHHousingDisplays : public PlayerScript
     {
     public:
-        HHHousingDisplays() : PlayerScript("HHHousingDisplays", { PLAYERHOOK_ON_LOGIN }) { }
+        HHHousingDisplays() : PlayerScript("HHHousingDisplays", { PLAYERHOOK_ON_LOGIN,
+            PLAYERHOOK_ON_SEND_INITIAL_PACKETS_BEFORE_ADD_TO_MAP }) { }
+
+        // Before the character stands on its map: a login inside a house (or beside one) sends the rooms and the decor
+        // right after this, and a freshly started client drops objects whose display it does not know yet. The house was
+        // empty until the next login, when the rows of the first one were still in the client.
+        void OnPlayerSendInitialPacketsBeforeAddToMap(Player* player, WorldPacket& /*data*/) override
+        {
+            if (s_config.enabled && player->GetSession()->PlayerLoading())
+                SendDisplays(player);
+        }
+
         void OnPlayerLogin(Player* player) override
         {
             if (s_config.enabled)
