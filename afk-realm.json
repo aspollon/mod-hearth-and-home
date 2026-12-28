@@ -33,10 +33,384 @@
               "65": 40
             }
           }
+        },
+        {
+          "file": "DBFilesClient\\Light.dbc",
+          "copyRows": {
+            "match": {
+              "0": 1
+            },
+            "set": {
+              "0": 19001,
+              "1": 2783,
+              "2": 0,
+              "3": 0,
+              "4": 0,
+              "5": 0,
+              "6": 0,
+              "7": 19001,
+              "8": 19001,
+              "9": 19001,
+              "10": 19001,
+              "11": 19001,
+              "12": 19001,
+              "13": 19001,
+              "14": 19001
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightParams.dbc",
+          "copyRows": {
+            "match": {
+              "0": 3
+            },
+            "set": {
+              "0": 19001,
+              "1": 0,
+              "2": 0,
+              "3": 0,
+              "4": 1050253722
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 37
+            },
+            "set": {
+              "0": 342001,
+              "1": 1,
+              "2": 0,
+              "18": 5919304
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 38
+            },
+            "set": {
+              "0": 342002,
+              "1": 1,
+              "2": 0,
+              "18": 9209210
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 39
+            },
+            "set": {
+              "0": 342003,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 40
+            },
+            "set": {
+              "0": 342004,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 41
+            },
+            "set": {
+              "0": 342005,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 42
+            },
+            "set": {
+              "0": 342006,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 43
+            },
+            "set": {
+              "0": 342007,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 44
+            },
+            "set": {
+              "0": 342008,
+              "1": 1,
+              "2": 0,
+              "18": 2828067
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 45
+            },
+            "set": {
+              "0": 342009,
+              "1": 1,
+              "2": 0,
+              "18": 8421504
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 46
+            },
+            "set": {
+              "0": 342010,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 47
+            },
+            "set": {
+              "0": 342011,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 48
+            },
+            "set": {
+              "0": 342012,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 49
+            },
+            "set": {
+              "0": 342013,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 50
+            },
+            "set": {
+              "0": 342014,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 51
+            },
+            "set": {
+              "0": 342015,
+              "1": 1,
+              "2": 0,
+              "18": 3099216
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 52
+            },
+            "set": {
+              "0": 342016,
+              "1": 1,
+              "2": 0,
+              "18": 1978936
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 53
+            },
+            "set": {
+              "0": 342017,
+              "1": 1,
+              "2": 0,
+              "18": 3099216
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightIntBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 54
+            },
+            "set": {
+              "0": 342018,
+              "1": 1,
+              "2": 0,
+              "18": 1978936
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 13
+            },
+            "set": {
+              "0": 114001,
+              "1": 1,
+              "2": 0,
+              "18": 1200398336
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 14
+            },
+            "set": {
+              "0": 114002,
+              "1": 1,
+              "2": 0,
+              "18": 1064514355
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 15
+            },
+            "set": {
+              "0": 114003,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 16
+            },
+            "set": {
+              "0": 114004,
+              "1": 1,
+              "2": 0,
+              "18": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 17
+            },
+            "set": {
+              "0": 114005,
+              "1": 1,
+              "2": 0
+            }
+          }
+        },
+        {
+          "file": "DBFilesClient\\LightFloatBand.dbc",
+          "copyRows": {
+            "match": {
+              "0": 18
+            },
+            "set": {
+              "0": 114006,
+              "1": 1,
+              "2": 0
+            }
+          }
         }
       ]
     },
-    "why": "House interiors stand on a map of their own, 2783 \"Home\": empty, no terrain, no walls but the house's own. The client learns the map from one row in Map.dbc and an empty map layout."
+    "why": "House interiors stand on a map of their own, 2783 \"Home\": empty, no terrain, no walls but the house's own. The client learns the map from one row in Map.dbc and an empty map layout. With it come light tables of its own for that map: a steady room light at every hour, without sun, moon or fog."
   },
   "patches": [
     {
