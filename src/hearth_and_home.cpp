@@ -1330,16 +1330,35 @@ namespace
         uint32 const price = ExpandPriceOf(plot);
         if (!price)
             return Err(p, "Your plot is as big as this realm allows.");
-        float const grown = std::min(RadiusOf(*plot) + g_conf.plotStep, g_conf.plotMaxRadius);
+        float grown = std::min(RadiusOf(*plot) + g_conf.plotStep, g_conf.plotMaxRadius);
+        // the land may be free for a part of the step: the plot grows as far as it is. Its owner's other plots and camp
+        // need no gap, only their own land.
+        Camp const* wall = nullptr;
         for (auto const& [key, c] : g_camps)
         {
             if (key == plot->key || !Standing(c) || c.map != plot->map)
                 continue;
-            float const need = grown + RadiusOf(c) + g_conf.plotGap;
-            if (Dist2D(c.x, c.y, plot->x, plot->y) < need)
-                return Err(p, std::string(c.plot ? "Someone's plot" : "A camp") + " is in the way. There is no room to grow here.");
+            float const room = Dist2D(c.x, c.y, plot->x, plot->y) - RadiusOf(c) - (c.account == plot->account ? 0.0f : g_conf.plotGap);
+            if (room < grown)
+            {
+                grown = room;
+                wall = &c;
+            }
         }
-        if (!Pay(p, price))
+        grown = std::floor(grown);
+        if (wall && grown < RadiusOf(*plot) + 3.0f)
+        {
+            bool const own = wall->account == plot->account;
+            float const dx = wall->x - plot->x, dy = wall->y - plot->y;
+            static char const* const Winds[] = { "north", "north-west", "west", "south-west", "south", "south-east", "east", "north-east" };
+            int const wind = int(std::lround(std::atan2(dy, dx) / (float(M_PI) / 4.0f)) + 8) % 8;
+            return Err(p, std::string(own ? (wall->plot ? "Another plot of yours" : "Your camp") : (wall->plot ? "Someone's plot" : "Someone's camp"))
+                + " is in the way, " + std::to_string(uint32(std::sqrt(dx * dx + dy * dy))) + " yards to the " + Winds[wind]
+                + " of this plot's middle. " + (own && !wall->plot ? "Pack it up or pitch it farther away." : "There is no room to grow here."));
+        }
+        // a part of the step costs that part of the price
+        float const part = std::min(1.0f, (grown - RadiusOf(*plot)) / std::max(1.0f, std::min(g_conf.plotStep, g_conf.plotMaxRadius - RadiusOf(*plot))));
+        if (!Pay(p, uint32(float(price) * part)))
             return;
         plot->radius = grown;
         SaveCamp(*plot);

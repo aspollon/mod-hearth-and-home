@@ -36,6 +36,10 @@ end
 local function Popup(key, text, onAccept, extra)
   local d = { text = text, button1 = YES, button2 = NO, OnAccept = onAccept, timeout = 0, whileDead = true, hideOnEscape = true }
   for k, v in pairs(extra or {}) do d[k] = v end
+  -- in front of the window it was opened from, not behind it
+  local shown, hidden = d.OnShow, d.OnHide
+  d.OnShow = function(self, ...) self:SetFrameStrata("FULLSCREEN_DIALOG") if shown then shown(self, ...) end end
+  d.OnHide = function(self, ...) self:SetFrameStrata("DIALOG") if hidden then hidden(self, ...) end end
   StaticPopupDialogs[key] = d
 end
 

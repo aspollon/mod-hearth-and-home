@@ -286,6 +286,7 @@ namespace
     constexpr uint8 DefaultRankRights = RightBuy;
     std::map<std::pair<uint32, uint8>, uint8> s_guildRights; // (guild, rank) -> GuildRight bits
     std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> s_favorites; // account -> (house, neighborhood)
+    std::unordered_map<uint32, std::array<float, 3>> s_doorMat;   // door entry -> where its Front Door mat lies: out, left, up
     std::unordered_map<uint32, std::deque<std::pair<uint32, uint32>>> s_recent;     // character -> visits, newest first
     constexpr size_t RecentVisits = 10;
     std::unordered_map<uint32, std::string> s_accountName;  // account -> its most played character
@@ -877,6 +878,15 @@ namespace
                     continue;
                 }
                 s_exterior.push_back(e);
+            } while (result->NextRow());
+
+        // where the mat lies in front of doors whose hook is the middle of the house (housing_exterior_mat)
+        s_doorMat.clear();
+        if (QueryResult result = WorldDatabase.Query("SELECT gameobject_entry, mat_x, mat_y, mat_z FROM housing_exterior_mat"))
+            do
+            {
+                Field* f = result->Fetch();
+                s_doorMat[f[0].Get<uint32>()] = { f[1].Get<float>(), f[2].Get<float>(), f[3].Get<float>() };
             } while (result->NextRow());
 
         // Rooms claimed before layouts existed have no housing_room_layout row: they are the first kind at the origin.
@@ -2202,6 +2212,116 @@ namespace
         return "";
     }
 
+    // How many rooms cannot be walked to from the first one, through doorways and up and down the stairs.
+    size_t CutOff(std::vector<Rooms::Room> const& rooms)
+    {
+        auto const next = [&](Rooms::Room const& a, Rooms::Room const& b)
+        {
+            auto ka = s_kinds.find(a.kind), kb = s_kinds.find(b.kind);
+            if (ka == s_kinds.end() || kb == s_kinds.end())
+                return true;    // a kind this realm no longer has: never in the way
+            auto const stairs = [](Rooms::Room const& r) { return IsStairwell(r.kind) || r.kind == StairwellTop; };
+            if (stairs(a) && stairs(b) && std::abs(a.level - b.level) == 1 && std::fabs(a.x - b.x) < 0.1f && std::fabs(a.y - b.y) < 0.1f)
+                return true;
+            for (Rooms::KitPiece const& i : ka->second.pieces)
+                if (i.Socket())
+                    for (Rooms::KitPiece const& j : kb->second.pieces)
+                        if (j.Socket() && Rooms::Joined(Rooms::PieceWorld(a, i), Rooms::PieceWorld(b, j)))
+                            return true;
+            return false;
+        };
+        std::vector<bool> seen(rooms.size(), false);
+        std::vector<size_t> open{ 0 };
+        size_t left = rooms.size();
+        if (!rooms.empty())
+            seen[0] = true;
+        while (!open.empty() && left)
+        {
+            size_t const at = open.back();
+            open.pop_back();
+            --left;
+            for (size_t i = 0; i < rooms.size(); ++i)
+                if (!seen[i] && next(rooms[at], rooms[i]))
+                {
+                    seen[i] = true;
+                    open.push_back(i);
+                }
+        }
+        return left;
+    }
+
+    // Any room but the first, as long as nothing is left behind it that could no longer be reached. Stairs go from the top.
+    std::string RemoveRoom(Player* player, House& house, size_t room, uint32 kind)
+    {
+        RoomTemplate const* t = Room(house);
+        std::vector<Rooms::Room> const layouts = Layouts(house);
+        if (!t || room >= layouts.size() || layouts[room].kind != kind)
+            return "That room is gone.";
+        auto const over = [&](size_t of, int step) -> int
+        {
+            for (size_t i = 0; i < layouts.size(); ++i)
+                if ((IsStairwell(layouts[i].kind) || layouts[i].kind == StairwellTop) && layouts[i].level == layouts[of].level + step
+                    && std::fabs(layouts[i].x - layouts[of].x) < 0.1f && std::fabs(layouts[i].y - layouts[of].y) < 0.1f)
+                    return int(i);
+            return -1;
+        };
+        std::set<size_t> gone{ room };
+        int revert = -1;    // a stairwell that becomes the top again
+        if (IsStairwell(kind) || kind == StairwellTop)
+        {
+            int const top = kind == StairwellTop ? int(room) : over(room, 1);
+            if (top >= 0 && layouts[size_t(top)].kind != StairwellTop)
+                return "These stairs lead further up. Remove the highest ones first.";
+            int const stairs = kind == StairwellTop ? over(room, -1) : int(room);
+            gone.clear();
+            if (top >= 0)
+                gone.insert(size_t(top));
+            if (stairs >= 0)
+            {
+                if (top >= 0 && over(size_t(stairs), -1) >= 0)
+                    revert = stairs;
+                else
+                    gone.insert(size_t(stairs));
+            }
+        }
+        if (gone.count(0))
+            return "The first room cannot be removed.";
+
+        std::vector<Rooms::Room> rest;
+        for (size_t i = 0; i < layouts.size(); ++i)
+            if (!gone.count(i))
+            {
+                rest.push_back(layouts[i]);
+                if (int(i) == revert)
+                    rest.back().kind = StairwellTop;
+            }
+        if (size_t const lost = CutOff(rest); lost > CutOff(layouts))
+            return "Other rooms can only be reached through this one. Remove those first.";
+        for (auto const& [id, p] : house.placed)
+            if (int const at = RoomAt(house, *t, p.pos[0], p.pos[1], p.pos[2]); at >= 0 && gone.count(size_t(at)))
+                return "Remove the decor in that room first.";
+
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        if (revert >= 0)
+        {
+            HouseRoom& r = house.rooms[size_t(revert)];
+            r.layout.kind = StairwellTop;
+            trans->Append("UPDATE housing_room_layout SET kind = {} WHERE room_id = {}", StairwellTop, r.id);
+        }
+        for (auto it = gone.rbegin(); it != gone.rend(); ++it)
+        {
+            trans->Append("DELETE FROM housing_room WHERE room_id = {}", house.rooms[*it].id); // the rest cascades
+            LOG_INFO("module", "housing: house {} removed room {}", house.id, house.rooms[*it].id);
+            house.rooms.erase(house.rooms.begin() + std::ptrdiff_t(*it));
+        }
+        // the rooms behind move up, lowest first: no two ever share a slot
+        for (size_t i = *gone.begin(); i < house.rooms.size(); ++i)
+            trans->Append("UPDATE housing_room SET slot = {} WHERE room_id = {}", i, house.rooms[i].id);
+        CharacterDatabase.CommitTransaction(trans);
+        RoomsChanged(player->GetMap(), house);
+        return "";
+    }
+
     std::string RemoveLastRoom(Player* player, House& house)
     {
         RoomTemplate const* t = Room(house);
@@ -2352,6 +2472,7 @@ namespace
     // door receives the spot just outside that door, where walking in enters the house.
     std::vector<Placement> Exterior(Lot const& lot, Plot const& plot, Rooms::Pose* door = nullptr)
     {
+        // a mat of its own (x out of the door, y to its left, z up), else the one the door part names
         std::vector<Placement> out;
         std::vector<Rooms::Hook> doors;
         std::vector<uint32> doorEntries;
@@ -2421,6 +2542,7 @@ namespace
         }
         if (!doors.empty())
         {
+            auto const own = [&](uint32 entry) { auto it = s_doorMat.find(entry); return it == s_doorMat.end() ? nullptr : &it->second; };
             size_t const i = Rooms::FrontDoor(hx, hy, hz, yaw, doors, plot.corner[0], plot.corner[1]);
             Rooms::Pose const p = Rooms::OnPlot(hx, hy, hz, yaw, doors[i]);
             if (doorEntries[i])
@@ -2429,12 +2551,21 @@ namespace
                 piece.scale = s;
                 out.push_back(piece);
             }
+            std::array<float, 3> const* const mat = own(doorEntries[i]);
+            float const mx = (mat ? (*mat)[0] : doorMats[i].first) * s, my = mat ? (*mat)[1] * s : 0,
+                mz = (mat ? (*mat)[2] : doorMats[i].second) * s;
+            float const matX = p.x + p.nx * mx - p.ny * my, matY = p.y + p.ny * mx + p.nx * my;
             if (frontDoor && !selfDoor)
-                out.push_back({ frontDoor, p.x + p.nx * doorMats[i].first * s, p.y + p.ny * doorMats[i].first * s,
-                    p.z + doorMats[i].second * s, p.yaw });
+                out.push_back({ frontDoor, matX, matY, p.z + mz, p.yaw });
             if (door)
             {
                 *door = p;
+                if (mat)
+                {
+                    door->x = matX;
+                    door->y = matY;
+                    door->z = p.z + mz;
+                }
                 door->x += p.nx * 1.5f;
                 door->y += p.ny * 1.5f;
             }
@@ -3308,6 +3439,17 @@ namespace
                 HandleAdventure(player, Split(text));
             else if (text.rfind("col\t", 0) == 0) // and section 4
                 HandleCollection(player, Split(text));
+            else if (text.rfind("roomdel\t", 0) == 0) // one room of the house the player is in: roomdel, room, its kind
+            {
+                std::vector<std::string> const f = Split(text);
+                House* own = HouseOfInstance(player->GetMap());
+                if (!own || !Builds(*own, account) || f.size() < 3)
+                    return;
+                std::string const error = RemoveRoom(player, *own, size_t(std::strtoul(f[1].c_str(), nullptr, 10)),
+                    uint32(std::strtoul(f[2].c_str(), nullptr, 10)));
+                if (!error.empty())
+                    ChatHandler(session).SendNotification("%s", error.c_str());
+            }
             else if (text.rfind("wh\t", 0) == 0) // and world homes
                 HandleWorldHome(player, Split(text));
             else

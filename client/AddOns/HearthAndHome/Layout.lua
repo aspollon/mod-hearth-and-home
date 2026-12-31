@@ -62,6 +62,12 @@ StaticPopupDialogs["HEARTH_AND_HOME_REMOVE_ROOM"] = {
   button1 = YES, button2 = NO, timeout = 0, hideOnEscape = true,
   OnAccept = function() HearthAndHome_RemoveRoom() end,
 }
+-- one room of your choice: from the menu of the room itself
+StaticPopupDialogs["HEARTH_AND_HOME_REMOVE_THIS_ROOM"] = {
+  text = "Remove this room (%s)? Its decor must be stored first, and its price is not refunded.",
+  button1 = YES, button2 = NO, timeout = 0, hideOnEscape = true,
+  OnAccept = function(self, data) if data then HearthAndHome_Commerce("roomdel\t" .. data.room .. "\t" .. data.kind) end end,
+}
 remove:SetScript("OnClick", function() StaticPopup_Show("HEARTH_AND_HOME_REMOVE_ROOM") end)
 
 local menu = CreateFrame("Frame", "HearthAndHomeLayoutMenu", UIParent, "UIDropDownMenuTemplate")
@@ -100,7 +106,7 @@ local function Arrow(dir, y)
 end
 local floorUp, floorDown = Arrow("up", 30), Arrow("down", 10)
 local hint = floors:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-hint:SetPoint("BOTTOM", 0, 56); hint:SetWidth(90); hint:SetText("+ builds a room\n\nClick a room to style it")
+hint:SetPoint("BOTTOM", 0, 56); hint:SetWidth(90); hint:SetText("+ builds a room\n\nClick a room to style or remove it")
 
 local function LowestLevel()
   local lowest = 0
@@ -158,6 +164,13 @@ local function RoomMenu(index)
     items[#items + 1] = { notCheckable = true, disabled = GetMoney() < price,
       text = "Extend Stairs Up  " .. GetCoinTextureString(price), func = function() HearthAndHome_StairsUp(index - 1) end }
   end
+  if index > 1 then
+    items[#items + 1] = { text = "|cffff8060Remove this Room|r", notCheckable = true, func = function()
+      CloseDropDownMenus()
+      local dialog = StaticPopup_Show("HEARTH_AND_HOME_REMOVE_THIS_ROOM", kind and kind.name or "Room")
+      if dialog then dialog.data = { room = index - 1, kind = room.kind } end
+    end }
+  end
   return items
 end
 
@@ -196,7 +209,7 @@ local function Rect(i)
       GameTooltip:AddLine(kind and kind.name or "Room")
       for _, part in ipairs(PARTS) do GameTooltip:AddDoubleLine(part[2], ThemeName(room[part[3]]), 1, 1, 1, 1, 0.82, 0) end
       if room.ceilingHidden then GameTooltip:AddLine("Ceiling hidden", 0.6, 0.6, 0.6) end
-      GameTooltip:AddLine("Click to style this room.", 0.5, 0.8, 1)
+      GameTooltip:AddLine(self.index > 1 and "Click to style or remove this room." or "Click to style this room.", 0.5, 0.8, 1)
       GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -330,7 +343,7 @@ f:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 f:SetScript("OnShow", function() floor = PlayerFloor(); H.RedrawLayout() end)
-f:SetScript("OnHide", function() CloseDropDownMenus(); StaticPopup_Hide("HEARTH_AND_HOME_REMOVE_ROOM") end)
+f:SetScript("OnHide", function() CloseDropDownMenus(); StaticPopup_Hide("HEARTH_AND_HOME_REMOVE_ROOM"); StaticPopup_Hide("HEARTH_AND_HOME_REMOVE_THIS_ROOM") end)
 f:RegisterEvent("HEARTH_AND_HOME_LAYOUT")
 f:RegisterEvent("PLAYER_MONEY")
 f:SetScript("OnEvent", function(self, event)
