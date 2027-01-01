@@ -174,7 +174,7 @@ HearthAndHome.Plot.MaxProps = 120
 
 #
 #    HearthAndHome.House.TravelCooldown
-#        Description: Seconds between two trips home once a house stands.
+#        Description: Seconds between two trips to a plot, with or without a house on it. 0 = none.
 #        Default:     600 (10 minutes)
 
 HearthAndHome.House.TravelCooldown = 600

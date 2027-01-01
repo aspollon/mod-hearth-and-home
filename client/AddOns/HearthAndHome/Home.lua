@@ -96,6 +96,11 @@ pitchBtn:SetScript("OnClick", function()
 end)
 packBtn:SetScript("OnClick", function() StaticPopup_Show("HEARTHANDHOME_PACK") end)
 
+-- seconds until the next trip home; counted here, the realm only tells it when the window opens
+local function TravelWait()
+  return math.max(0, (HH.state.readyAt or 0) - GetTime())
+end
+
 local function RedrawCamp()
   local s = HH.state
   if HH.available == false then
@@ -110,7 +115,8 @@ local function RedrawCamp()
     campStatus:SetText(string.format("Your camp: |cffffffff%s|r\nPieces: %d / %d%s", where, s.props or 0, s.maxProps or 0,
       s.campHere and "\n|cff60ff60You are in your camp.|r" or ""))
     pitchBtn:SetText("Move camp here"); travelBtn:Enable(); packBtn:Enable()
-    travelBtn:SetText((s.cooldown or 0) > 0 and string.format("Travel (%d min)", math.ceil(s.cooldown / 60)) or "Travel to camp")
+    local wait = TravelWait()
+    travelBtn:SetText(wait > 0 and string.format("Travel (%d min)", math.ceil(wait / 60)) or "Travel to camp")
   elseif s.ownsKit then
     campStatus:SetText(string.format("Your camp is packed (%d pieces).\nPitch it wherever you like, free of charge.", s.props or 0))
     pitchBtn:SetText("Pitch camp here"); travelBtn:Disable(); packBtn:Disable()
@@ -206,7 +212,7 @@ local function RedrawPlots()
       r.label:SetText(plot.id == h.herePlot and ("|cff60ff60" .. shown .. "|r") or shown)
       r.plotId = plot.id
       if r.owner then r.share:Hide(); r.drop:SetText("Leave") else r.share:Show(); r.drop:SetText("Give up") end
-      if (HH.state.cooldown or 0) > 0 then r.go:Disable() else r.go:Enable() end
+      if TravelWait() > 0 then r.go:Disable() else r.go:Enable() end
       r:Show()
     else
       r:Hide()
@@ -220,8 +226,8 @@ local function RedrawPlots()
     enterBtn:Enable(); styleBtn:Enable(); dropHereBtn:Enable()
     for _, p in ipairs(HH.plots) do if p.id == h.herePlot and p.owner ~= "" then dropHereBtn:SetText("Stop building here") end end
     local text = string.format("This plot: %d yards from its middle, %d / %d pieces.", h.radius or 0, h.props or 0, h.maxProps or 0)
-    if (h.expandPrice or 0) > 0 then
-      text = text .. string.format("\nExpand to %d yards for %s (if the land around is free).", h.nextRadius or 0, Money(h.expandPrice))
+    if (h.nextRadius or 0) > (h.radius or 0) then -- the price may be 0: this realm gives it for free
+      text = text .. string.format("\nExpand to %d yards, price: %s (if the land around is free).", h.nextRadius or 0, Money(h.expandPrice))
       expandBtn:Enable()
     else
       text = text .. "\nIt is as big as this realm allows."
@@ -255,7 +261,7 @@ buyBtn:SetScript("OnClick", function()
   StaticPopup_Show("HEARTHANDHOME_BUYPLOT", "Buy the land you stand on as a plot for " .. Money(HH.home.plotPrice) .. "?")
 end)
 expandBtn:SetScript("OnClick", function()
-  StaticPopup_Show("HEARTHANDHOME_EXPAND", string.format("Expand this plot to %d yards for %s?", HH.home.nextRadius or 0, Money(HH.home.expandPrice or 0)))
+  StaticPopup_Show("HEARTHANDHOME_EXPAND", string.format("Expand this plot to %d yards? Price: %s.", HH.home.nextRadius or 0, Money(HH.home.expandPrice or 0)))
 end)
 
 -- builders of one plot: everyone listed may build, arrange, remove and expand there
@@ -342,6 +348,17 @@ f:SetScript("OnShow", function()
 end)
 f:SetScript("OnHide", function() bf:Hide() end)
 
+-- the travel buttons come back by themselves when the wait is over
+local ticker, sinceTick, waiting = CreateFrame("Frame", nil, f), 0, false
+ticker:SetScript("OnUpdate", function(_, elapsed)
+  sinceTick = sinceTick + elapsed
+  if sinceTick < 1 then return end
+  sinceTick = 0
+  local now = TravelWait() > 0
+  if now or waiting then H.RedrawHome() end
+  waiting = now
+end)
+
 -- ------------------------------------------------------------------------------------------------ answers
 
 local handlers = {}
@@ -351,6 +368,7 @@ handlers.ST = function(a)
   s.hasCamp = a[2] == "1"
   s.campPrice, s.maxProps = tonumber(a[3]), tonumber(a[5])
   s.props, s.campHere, s.cooldown, s.zone = tonumber(a[6]) or 0, a[7] == "1", tonumber(a[8]) or 0, a[9]
+  s.readyAt = GetTime() + s.cooldown
   s.ownsKit, s.packed, s.pitchWait = a[10] == "1", a[11] == "1", tonumber(a[12]) or 0
 end
 handlers.HS = function(a)

@@ -1327,8 +1327,8 @@ namespace
         Camp* plot = PlotHere(p);
         if (!plot)
             return;
-        uint32 const price = ExpandPriceOf(plot);
-        if (!price)
+        uint32 const price = ExpandPriceOf(plot);   // 0 when the realm gives it for free
+        if (RadiusOf(*plot) + 0.5f >= g_conf.plotMaxRadius)
             return Err(p, "Your plot is as big as this realm allows.");
         float grown = std::min(RadiusOf(*plot) + g_conf.plotStep, g_conf.plotMaxRadius);
         // the land may be free for a part of the step: the plot grows as far as it is. Its owner's other plots and camp
@@ -1581,7 +1581,7 @@ namespace
         uint32 const now = uint32(GameTime::GetGameTime().count());
         if (g_travelReady[account] > now)
             return Err(p, "You can travel home again in " + std::to_string((g_travelReady[account] - now + 59) / 60) + " min.");
-        g_travelReady[account] = now + (dest->plot && dest->house ? g_conf.houseTravelCooldown : g_conf.travelCooldown);
+        g_travelReady[account] = now + (dest->plot ? g_conf.houseTravelCooldown : g_conf.travelCooldown);
         p->TeleportTo(dest->map, dest->x, dest->y, dest->z + 0.5f, dest->o);
     }
 

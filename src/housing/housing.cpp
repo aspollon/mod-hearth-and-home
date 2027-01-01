@@ -3444,11 +3444,14 @@ namespace
                 std::vector<std::string> const f = Split(text);
                 House* own = HouseOfInstance(player->GetMap());
                 if (!own || !Builds(*own, account) || f.size() < 3)
+                {
+                    ChatHandler(session).SendNotification("Only the owner and the builders of a house can remove its rooms, from inside it.");
                     return;
+                }
                 std::string const error = RemoveRoom(player, *own, size_t(std::strtoul(f[1].c_str(), nullptr, 10)),
                     uint32(std::strtoul(f[2].c_str(), nullptr, 10)));
                 if (!error.empty())
-                    ChatHandler(session).SendNotification("%s", error.c_str());
+                    ChatHandler(session).SendNotification(error);
             }
             else if (text.rfind("wh\t", 0) == 0) // and world homes
                 HandleWorldHome(player, Split(text));
@@ -3775,7 +3778,7 @@ namespace
                 {
                     std::string const error = HHEnterOwned(player, s_houses[it->second].account, lot.first & ~HHLotTag);
                     if (!error.empty())
-                        ChatHandler(session).SendNotification("%s", error.c_str());
+                        ChatHandler(session).SendNotification(error);
                 }
                 return;
             }
@@ -4059,7 +4062,7 @@ namespace
                             uint32 const prop = s_doorProp ? s_doorProp(go) : 0;
                             std::string const error = HHEnterOwned(player, owner, prop);
                             if (!error.empty())
-                                ChatHandler(player->GetSession()).SendNotification("%s", error.c_str());
+                                ChatHandler(player->GetSession()).SendNotification(error);
                         }
                 return true;
             }
